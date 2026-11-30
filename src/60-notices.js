@@ -88,6 +88,7 @@ async function openNotice(id, pan) {
     kv = rows => '<table class="kvt">' + rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('') + '</table>';
   let h = `<button class="x" id="dx">닫기</button><h2>${esc(d.name)}</h2><div class="ad">${esc(d.addr)} · 모집공고 ${esc(d.noticeDate)} · ${num(d.units)}세대 · 입주 ${esc(d.moveIn)}</div>`;
   h += `<a class="dl" href="${esc(d.file)}" download="${esc(d.name)} 모집공고 분석.pptx">분석 PPT 내려받기</a>`;
+  if (d.combo) h += `<a class="dl" href="${esc(d.combo.file)}" download="${esc(d.combo.name)} 모집공고 분석.pptx">${esc(d.combo.name)} PPT 내려받기</a>`;
   h += `<div class="kv"><div><small>평균 평당가(확장 전)</small><b>${num(d.all.avgPy)}천원</b></div><div><small>확장 포함</small><b>${num(d.all.avgExtPy)}천원</b></div><div><small>평균 분양가</small><b>${eokFull(d.all.avg / 10)}</b></div></div>`;
   h +=
     '<div class="sec">타입별 분양가 (천원, 세대수 가중평균)</div><table><tr><th>타입</th><th>세대</th><th>평균 분양가</th><th>평당가</th><th>확장비</th><th>확장 포함 평당</th></tr>' +
