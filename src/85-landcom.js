@@ -49,8 +49,26 @@ const LCD = { land: new Map(), nrg: new Map() }, // 필지 키(시군구코드|�
   LCDONG = new Map(), // 법정동 중심 좌표 캐시 (시군구코드|읍면동)
   LCDONE = new Set(),
   LCPEND = new Map();
-const LC = { list: [], sum: new Map(), sel: null, ov: [], loading: false, opt: { land: 'excl', nrg: 'col' }, zone: '' };
+const LC = { list: [], sum: new Map(), sel: null, ov: [], loading: false, opt: { land: 'excl', nrg: 'col' }, zone: '', tz: '', zoneOpen: false, vw: null };
+// 용도지역 필터 값: '' 전체 / '주거' 등 대분류(포함 여부) / 'z:제2종일반주거' 세부(일치) / 'tz' 대상지와 같은 용도지역
 const LC_ZONES = [['', '전체 용도지역'], ['주거', '주거지역'], ['상업', '상업지역'], ['공업', '공업지역'], ['녹지', '녹지지역'], ['관리', '관리지역'], ['농림', '농림지역'], ['자연환경', '자연환경보전지역']];
+const zn = z => String(z || '').replace(/\s+/g, '').replace(/지역$/, ''); // '제2종일반주거지역' → '제2종일반주거'
+const znLab = z => (z ? (/(지역|구역)$/.test(z) ? z : z + '지역') : '용도지역 미상');
+function lcZoneOk(z) {
+  const v = LC.zone;
+  if (!v) return true;
+  const n = zn(z);
+  if (v === 'tz') return !!LC.tz && n === zn(LC.tz);
+  if (v.startsWith('z:')) return n === v.slice(2);
+  return n.includes(v);
+}
+function lcZoneTxt() {
+  const v = LC.zone;
+  if (!v) return '';
+  if (v === 'tz') return '대상지와 같은 용도지역(' + znLab(zn(LC.tz)) + ')';
+  if (v.startsWith('z:')) return znLab(v.slice(2));
+  return (LC_ZONES.find(x => x[0] === v) || ['', v])[1];
+}
 const lcKind = () => LC_KIND[S.asset];
 const lcBand = () => lcKind().bands.find(b => b.k === S.band) || lcKind().bands[0];
 const pick = (o, ...ks) => {
@@ -140,9 +158,9 @@ const lcUnit = t => {
   const a = lcBasis(t);
   return a > 0 ? t.amt / (a / PY) : null;
 };
-function lcPass(t, cut) {
+function lcPass(t, cut, noZone) {
   if (t.ymd < cut || !lcBand().m(t.kind)) return false;
-  if (LC.zone && !String(t.zone || '').includes(LC.zone)) return false;
+  if (!noZone && !lcZoneOk(t.zone)) return false;
   if (S.asset === 'land') return LC.opt.land === 'incl' || !t.share;
   if (t.share) return false; // 상가 지분거래는 단가를 왜곡해 항상 제외
   return LC.opt.nrg === 'gen' ? t.btype.includes('일반') : !t.btype.includes('일반');
@@ -243,6 +261,7 @@ async function refreshLC(fit) {
     return;
   }
   status('법정동 위치 확인 중…');
+  lcTargetZone(tok);
   const { out, miss } = await locateLC(kind, codes, tok);
   if (tok !== S.token) return;
   LC.loading = false;
@@ -251,14 +270,71 @@ async function refreshLC(fit) {
     const v = LC.vw || {},
       m = [];
     if (VWERR.msg) m.push(VWERR.msg + ' — 지번 추정 없이 표시해요.');
-    else if (v.est || v.cand) m.push(`가려진 거래 중 ${v.est}건은 필지로 추정했고 ${v.cand}건은 후보가 여러 개라 동 묶음에 남겼어요.`);
+    else {
+      if (v.est || v.cand) m.push(`가려진 거래 중 ${v.est}건은 필지로 추정했고 ${v.cand}건은 후보가 여러 개라 동 묶음에 남겼어요.`);
+      if (v.fail || v.jfail)
+        m.push(`브이월드 응답이 늦어 ${v.fail ? `가려진 거래 ${v.fail}건의 지번 추정` : ''}${v.fail && v.jfail ? '과 ' : ''}${v.jfail ? `${v.jfail}곳의 공시지가` : ''}을(를) 못 했어요. 목록 위 「브이월드 다시 시도」로 이어 받을 수 있어요(받은 부분은 저장돼 바로 나와요).`);
+    }
     if (miss) m.push(`주소로 위치를 찾지 못한 ${miss}곳은 제외했어요.`);
     status(m.join(' '), !!VWERR.msg);
   }
   recomputeLC();
   if (fit && circle) map.setBounds(circle.getBounds());
 }
+// 대상지 용도지역은 기다리지 않고 따로 조회해, 찾으면 필터 선택지·목록 머리에 붙인다
+function lcTargetZone(tok) {
+  const c = S.center;
+  LC.tz = '';
+  if (!c || !VWKEY) return;
+  vwZoneAt(c.lat, c.lon).then(z => {
+    if (S.center !== c) return; // 그새 위치를 바꿨으면 버린다
+    LC.tz = z;
+    if (isLC()) {
+      lcZoneOptions();
+      renderLCList();
+    }
+  });
+}
+// 용도지역 선택지: 대분류 + 이 반경 거래에 실제 나오는 세부 용도지역(건수 순) + 대상지와 같은 용도지역
+function lcZoneOptions() {
+  const sel = document.getElementById('lczone');
+  if (!sel) return;
+  const cut = cutoff(),
+    cnt = new Map();
+  for (const it of LC.list) for (const t of it.g.trades) if (lcPass(t, cut, true)) cnt.set(zn(t.zone), (cnt.get(zn(t.zone)) || 0) + 1);
+  const det = [...cnt].filter(([z]) => z).sort((a, b) => b[1] - a[1]);
+  if (LC.zone.startsWith('z:') && !cnt.has(LC.zone.slice(2))) det.push([LC.zone.slice(2), 0]);
+  let h = '<option value="">전체 용도지역</option>';
+  if (LC.tz) h += `<option value="tz">대상지와 같은 용도지역 (${esc(znLab(zn(LC.tz)))})</option>`;
+  h += '<optgroup label="대분류">' + LC_ZONES.slice(1).map(x => `<option value="${x[0]}">${x[1]}</option>`).join('') + '</optgroup>';
+  if (det.length) h += '<optgroup label="세부 용도지역 (이 반경 거래 건수)">' + det.map(([z, n]) => `<option value="z:${esc(z)}">${esc(znLab(z))} · ${n}건</option>`).join('') + '</optgroup>';
+  sel.innerHTML = h;
+  if (LC.zone === 'tz' && !LC.tz) LC.zone = '';
+  sel.value = LC.zone;
+}
+// 용도지역별 요약 (용도지역 필터만 빼고 나머지 조건 적용): [[세부 용도지역, 거래 배열], ...] 건수 순
+function lcZoneGroups(trades) {
+  const by = new Map();
+  for (const t of trades) {
+    const k = zn(t.zone);
+    (by.get(k) || by.set(k, []).get(k)).push(t);
+  }
+  return [...by].sort((a, b) => b[1].length - a[1].length);
+}
+function lcZoneTable(groups, click) {
+  return (
+    `<table><tr><th>용도지역</th><th>건수</th><th>중위 평당가</th><th>최고</th><th>최저</th></tr>` +
+    groups
+      .map(([z, v]) => {
+        const u = v.map(lcUnit);
+        return `<tr${click && z ? ` class="zrow" data-z="${esc(z)}" style="cursor:pointer" title="이 용도지역만 보기"` : ''}><td>${esc(znLab(z))}${LC.tz && z && z === zn(LC.tz) ? ' <small>(대상지)</small>' : ''}</td><td>${v.length}</td><td>${Math.round(med(u)).toLocaleString('ko-KR')}만</td><td>${Math.round(Math.max(...u)).toLocaleString('ko-KR')}만</td><td>${Math.round(Math.min(...u)).toLocaleString('ko-KR')}만</td></tr>`;
+      })
+      .join('') +
+    '</table>'
+  );
+}
 function recomputeLC() {
+  lcZoneOptions();
   LC.sum = new Map(LC.list.map(i => [i.g.key, lcSum(i.g)]));
   const v = i => LC.sum.get(i.g.key);
   if (S.sort === 'price') LC.list.sort((a, b) => (v(b) || { med: -1 }).med - (v(a) || { med: -1 }).med);
@@ -305,7 +381,7 @@ const lcName = g => (g.masked ? g.umd + ' (지번 비공개)' : g.umd + ' ' + g.
 const yrsTxt = () => (S.months % 12 ? S.months + '개월' : S.months / 12 + '년');
 function lcFilterTxt() {
   const k = lcKind();
-  const z = LC.zone ? ' · ' + LC_ZONES.find(x => x[0] === LC.zone)[1] : '';
+  const z = LC.zone ? ' · ' + lcZoneTxt() : '';
   return `${lcBand().t}${z} · ${(k.opts.find(o => o.k === LC.opt[S.asset]) || k.opts[0]).t} · 최근 ${yrsTxt()}`;
 }
 function renderLCList() {
@@ -318,6 +394,18 @@ function renderLCList() {
   const shown = LC.list.filter(it => LC.sum.get(it.g.key) || LC.sel === it.g.key),
     n = shown.length;
   let h = `<div class="lh"><b>${esc(S.center.label || '선택한 위치')}</b> 반경 ${S.rad >= 1000 ? S.rad / 1000 + 'km' : S.rad + 'm'} · ${n}곳<br><small>${esc(lcFilterTxt())}</small>${n ? '<button id="lcxl" class="pri" style="float:right;margin-top:-30px;padding:5px 10px;font-size:12px">엑셀 내려받기</button>' : ''}</div>`;
+  const v = LC.vw || {};
+  if (!LC.loading && !VWERR.msg && (v.fail || v.jfail))
+    h += `<div class="note" style="margin:8px 14px">브이월드 응답이 늦어 ${v.fail ? `가려진 거래 ${v.fail}건의 지번 추정` : ''}${v.fail && v.jfail ? '·' : ''}${v.jfail ? `${v.jfail}곳의 공시지가` : ''}을(를) 못 했어요. <button id="vwretry">브이월드 다시 시도</button></div>`;
+  if (LC.tz) h += `<div class="note" style="margin:8px 14px">대상지 용도지역: <b>${esc(znLab(zn(LC.tz)))}</b> <small>(브이월드 용도지역 도면 기준)</small></div>`;
+  if (!LC.loading && LC.list.length) {
+    const cut = cutoff(),
+      zt = LC.list.flatMap(it => it.g.trades.filter(t => lcPass(t, cut, true) && lcUnit(t) != null));
+    if (zt.length) {
+      const zg = lcZoneGroups(zt);
+      h += `<details class="zsum" style="margin:8px 14px"${LC.zoneOpen ? ' open' : ''}><summary style="cursor:pointer"><b>용도지역별 평당가</b> <small>(${zg.length}개 용도지역 · ${zt.length}건 · 줄을 누르면 그 용도지역만 봐요)</small></summary>${lcZoneTable(zg, true)}</details>`;
+    }
+  }
   if (!n) h += `<div class="empty">${LC.loading ? '거래를 모으는 중이에요…' : '이 반경에서 조건에 맞는 거래가 없어요.<br>반경·기간·필터를 바꿔 보세요.'}</div>`;
   h += shown
     .map(it => {
@@ -330,6 +418,15 @@ function renderLCList() {
   h += `<div class="note" style="margin:10px 14px">지번이 공개된 거래는 해당 지번의 위치에, 지번이 가려진 거래(예: 1**)는 법정동 단위로 묶어 동 중심에 표시해요. 토지는 브이월드 키가 있으면, 상가 통건물은 건축물대장과 면적을 대조해 가려진 지번을 (추정)으로 찍어요. 반경 안에 있는 곳만 보여요. 위치는 지번 주소를 지도 검색으로 변환한 값이라 실제 필지와 조금 다를 수 있어요.</div>`;
   el.innerHTML = h;
   if ($('#lcxl')) $('#lcxl').onclick = exportLC;
+  if ($('#vwretry')) $('#vwretry').onclick = () => refreshLC(false);
+  const zs = el.querySelector('.zsum');
+  if (zs) zs.ontoggle = () => (LC.zoneOpen = zs.open);
+  el.querySelectorAll('.zrow').forEach(r => {
+    r.onclick = () => {
+      LC.zone = 'z:' + r.dataset.z;
+      recomputeLC();
+    };
+  });
 }
 function openLC(key, pan) {
   const g = LCD[S.asset].get(key);
@@ -412,6 +509,8 @@ function renderLCDetail() {
         )
         .join('') +
       '</table>';
+    const zg = lcZoneGroups(s.arr);
+    if (zg.length > 1 || (zg[0] && zg[0][0])) h += `<div class="sec">용도지역별</div>${lcZoneTable(zg, false)}`;
     const head = land
       ? '<tr><th>계약일</th><th>지번</th><th>지목</th><th>용도지역</th><th>면적</th><th>거래가</th><th>평당</th>' + (g.jiga ? '<th>공시배율</th>' : '') + '</tr>'
       : '<tr><th>계약일</th><th>지번</th><th>용도</th><th>건물/대지</th><th>층</th><th>거래가</th><th>평당</th></tr>';
@@ -465,7 +564,7 @@ function setupLCControls(a) {
     z = document.createElement('label');
     z.id = 'lzlab';
     z.style.gridColumn = '1/-1';
-    z.innerHTML = '용도지역<select id="lczone">' + LC_ZONES.map(x => `<option value="${x[0]}">${x[1]}</option>`).join('') + '</select>';
+    z.innerHTML = '용도지역<select id="lczone"></select>';
     o.after(z);
     $('#lczone').onchange = () => {
       LC.zone = $('#lczone').value;
@@ -473,6 +572,7 @@ function setupLCControls(a) {
     };
   }
   z.style.display = lc ? '' : 'none';
+  if (lc) lcZoneOptions();
   o.style.display = lc ? '' : 'none';
   if (lc) {
     $('#lcopt').innerHTML = k.opts.map(x => `<option value="${x.k}">${x.t}</option>`).join('');

@@ -136,6 +136,30 @@ async function exportLC() {
       const r = sm.addRow([n]);
       r.getCell(1).font = Object.assign({}, XL_FONT, { color: { argb: 'FF555B66' } });
     }
+    // 용도지역별 시트 — 건수·평균은 거래내역을 참조하는 수식, 중위·최고·최저는 값
+    const zc = land ? 'H' : 'I', // 용도지역 열
+      zs = wb.addWorksheet('용도지역별', { views: [{ state: 'frozen', ySplit: 1 }] });
+    zs.columns = [{ width: 22 }, { width: 8 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 18 }];
+    xlHead(zs.addRow(['용도지역', '건수', '중위 평당가(원/평)', '평균 평당가(원/평)', '최고 평당가(원/평)', '최저 평당가(원/평)']));
+    lcZoneGroups(rows.map(r => r.t)).forEach(([z, v]) => {
+      const u = v.map(t => lcUnit(t) * 10000),
+        raw = v[0].zone || '',
+        crit = raw ? `"${raw.replace(/"/g, '""')}"` : '""';
+      const row = zs.addRow([
+        znLab(z) + (LC.tz && z && z === zn(LC.tz) ? ' (대상지)' : ''),
+        raw && v.every(t => t.zone === raw) ? { formula: `COUNTIF(${rng(zc)},${crit})`, result: v.length } : v.length,
+        Math.round(med(u)),
+        raw && v.every(t => t.zone === raw) ? { formula: `AVERAGEIF(${rng(zc)},${crit},${rng(pc)})`, result: u.reduce((x, y) => x + y, 0) / u.length } : Math.round(u.reduce((x, y) => x + y, 0) / u.length),
+        Math.round(Math.max(...u)),
+        Math.round(Math.min(...u)),
+      ]);
+      row.eachCell({ includeEmpty: true }, c => {
+        c.font = XL_FONT;
+        c.border = xlBorder;
+        c.alignment = { vertical: 'middle', horizontal: c.col === 1 ? 'left' : 'right' };
+      });
+      for (let i = 3; i <= 6; i++) row.getCell(i).numFmt = '#,##0';
+    });
     // 필지별 시트
     const pj = wb.addWorksheet('필지별', { views: [{ state: 'frozen', ySplit: 1 }] });
     pj.columns = [{ width: 14 }, { width: 14 }, { width: 14 }, { width: 8 }, { width: 18 }, { width: 12 }, { width: 14 }];
@@ -154,6 +178,14 @@ async function exportLC() {
         row.getCell(6).numFmt = 'yyyy-mm-dd';
         row.getCell(7).numFmt = '#,##0';
       });
+    // 모든 시트·모든 셀 세로 가운데 맞춤 (가로 맞춤·줄바꿈은 그대로 둔다)
+    wb.eachSheet(sh =>
+      sh.eachRow({ includeEmpty: true }, r =>
+        r.eachCell({ includeEmpty: true }, c => {
+          c.alignment = Object.assign({}, c.alignment || {}, { vertical: 'middle' });
+        }),
+      ),
+    );
     const buf = await wb.xlsx.writeBuffer(),
       a = document.createElement('a'),
       lab = ((S.center && S.center.label) || '대상지').replace(/[\\/:*?"<>|]/g, '').slice(0, 24);
