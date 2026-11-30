@@ -161,6 +161,7 @@ DHP = dict(
 )
 
 ALL = [SDM, DHP]
+from notice_data_comp import COMP   # 청약홈 접수결과(일반 1순위 해당지역 접수, 특공 신청 합, 당첨가점 min/max/avg)
 
 
 def prep(D):
@@ -197,6 +198,13 @@ def prep(D):
         return dict(u=u, avg=amt / u if u else 0, py=amt / 1000 / area if area else 0, pyx=(amt + ex) / 1000 / area if area else 0,
                     mn=min(S[t]['mn'] for t in ts) if ts else 0, mx=max(S[t]['mx'] for t in ts) if ts else 0)
     D['g59'] = grp('59'); D['g84'] = grp('84')
+    cp = COMP[D['key']]; CR = []
+    for t, ex, su, tot, spc, gen in D['supply']:
+        rq, spn, lo, hi, av = cp[t]
+        CR.append(dict(type=t, py=su * PY, gen=gen, req=rq, rate=rq / gen, spc=spc, spn=spn, srate=(spn / spc if spc else 0), lo=lo, hi=hi, avg=av))
+    D['CR'] = CR
+    D['c_gen'] = sum(x['gen'] for x in CR); D['c_req'] = sum(x['req'] for x in CR)
+    D['c_spc'] = sum(x['spc'] for x in CR); D['c_spn'] = sum(x['spn'] for x in CR)
 
 
 def pxd(v): return n(r10(v))
@@ -275,6 +283,7 @@ def page_compare(deck):
             ['전매·재당첨·거주의무', '3년(등기 시까지) / 10년 / 없음', '3년 / 10년 / 없음'],
             ['규제', '투기과열·청약과열, 토지거래허가구역', '투기과열·청약과열, 토지거래허가구역'],
             ['청약 (특공 / 1순위 해당)', '08.24 / 08.25', '01.19 / 01.20'],
+            ['일반 1순위 경쟁률 (해당지역)', f'{a["c_req"] / a["c_gen"]:.2f} : 1 ({n(a["c_req"])}건 / {a["c_gen"]}세대)', f'{b["c_req"] / b["c_gen"]:.2f} : 1 ({n(b["c_req"])}건 / {b["c_gen"]}세대)'],
             ['당첨발표 / 계약', '09.02 / 09.14~09.16', '01.28 / 02.08~02.10'],
             ['분양보증 (HUG)', '57,092백만원', '302,367백만원']]
     st = tstyle({('col', 1): dict(align='l'), ('col', 2): dict(align='l'), (0, 0): HDR, (0, 1): dict(fill=NAVY, color=WHITE, align='c'), (0, 2): dict(fill=NAVY, color=WHITE, align='c')})
@@ -288,10 +297,43 @@ def page_compare(deck):
         f'일반분양 규모는 서대문 {a["total_units"]}세대, 연희 {b["total_units"]}세대로 연희가 {b["total_units"] / a["total_units"]:.1f}배. 연희는 59타입 비중이 {b["g59"]["u"] / b["total_units"] * 100:.0f}%, 서대문은 84타입 비중이 {(a["total_units"] - a["g59"]["u"]) / a["total_units"] * 100:.0f}%.',
         '두 단지 모두 투기과열지구·토지거래허가구역, 전매제한 3년, 재당첨제한 10년, 분양가상한제 미적용으로 규제 조건은 동일.',
         '납부 조건은 계약금 10%·중도금 60%(6회)·잔금 30%로 같고, 서대문은 입주예정(2030.01)까지 중도금 일정이 2029.07로 길고 계약금 1차 정액이 2,000만원, 연희는 1,000만원.',
-        '입지·준공 시점·브랜드 차이는 반영하지 않은 공고문 기준 비교이며, 청약 결과(경쟁률)는 포함하지 않음.',
+        '입지·준공 시점·브랜드 차이는 반영하지 않은 공고문 기준 비교이며, 청약 결과(경쟁률)는 다음 쪽 참조.',
     ]
     add_text(s, X, y + 250000, W, 1500000, '\n'.join(' - ' + t for t in items), size=8)
     add_text(s, X, 8330000, W, 400000, '※ 평당가는 공급면적(전용+주거공용) × 0.3025 기준, 천원 단위 만원 반올림. 가중평균은 세대수 기준. 각 단지 상세는 이후 쪽 참조.', size=7.5, color='595959')
+
+
+# ------------------------------------------------------------------ 청약 결과(경쟁률)
+def page_comp(deck, ds):
+    s = deck.new('청약 결과 (경쟁률) 요약' if len(ds) == 2 else ds[0]['title'])
+    heading(s, 600000, '청약 경쟁률 (일반공급 1순위 해당지역, 청약홈 접수현황)')
+    head = ['단지', '타입', '공급면적\n(평)', '일반\n공급', '1순위\n접수(건)', '일반\n경쟁률', '특별\n공급', '특공\n신청(건)', '특공\n경쟁률', '당첨가점\n최저~최고 (평균)']
+    rows = [head]; st = {('row', 0): dict(fill=NAVY, color=WHITE, size=7.5)}
+    for D in ds:
+        for x in D['CR']:
+            rows.append([D['short'], x['type'], f"{x['py']:.1f}", n(x['gen']), n(x['req']), f"{x['rate']:.2f}", n(x['spc']), n(x['spn']),
+                         f"{x['srate']:.2f}" if x['spc'] else '-', f"{x['lo']}~{x['hi']} ({x['avg']:.1f})"])
+        rows.append([D['short'], '소계', '', n(D['c_gen']), n(D['c_req']), f"{D['c_req'] / D['c_gen']:.2f}", n(D['c_spc']), n(D['c_spn']), f"{D['c_spn'] / D['c_spc']:.2f}",
+                     f"{min(x['lo'] for x in D['CR'])}~{max(x['hi'] for x in D['CR'])}"])
+        for c in range(10): st[(len(rows) - 1, c)] = dict(fill=GRAY, bold=True)
+    if len(ds) == 2:
+        g = sum(D['c_gen'] for D in ds); q = sum(D['c_req'] for D in ds); sp = sum(D['c_spc'] for D in ds); sn = sum(D['c_spn'] for D in ds)
+        rows.append(['합계', '', '', n(g), n(q), f'{q / g:.2f}', n(sp), n(sn), f'{sn / sp:.2f}', ''])
+        for c in range(10): st[(len(rows) - 1, c)] = dict(fill=GRAY, bold=True)
+    rh = 215000
+    add_table(s, X, 860000, W, [0.8, 0.8, 0.9, 0.8, 1.0, 0.9, 0.8, 1.0, 0.9, 1.7], rows, rh, st, size=7.5)
+    y = 860000 + 232000 * len(rows) + 200000
+    heading(s, y, '청약 결과 참고 사항')
+    items = []
+    for D in ds:
+        top = max(D['CR'], key=lambda x: x['rate']); low = min(D['CR'], key=lambda x: x['rate'])
+        big = [x for x in D['CR'] if x['gen'] >= 5]
+        tb = max(big, key=lambda x: x['rate']) if big else top
+        items.append(f"{D['name']}: 일반공급 {D['c_gen']}세대에 1순위 해당지역 {n(D['c_req'])}건이 접수되어 평균 {D['c_req'] / D['c_gen']:.2f} : 1. "
+                     f"최고 {top['type']} {top['rate']:.2f} : 1({top['gen']}세대), 최저 {low['type']} {low['rate']:.2f} : 1. 5세대 이상 타입 중에서는 {tb['type']}이 {tb['rate']:.2f} : 1로 가장 높음.")
+    items.append('경쟁률 = 1순위 해당지역 접수건수 ÷ 일반공급 세대수(세대수가 적은 타입은 변동이 큼). 청약홈 접수현황에는 기타지역·2순위가 0건으로 표시되며, 특공 경쟁률은 신청건수(유형 합산) ÷ 특별공급 세대수로 미달 이관분 미반영.')
+    items[-1] += ' (출처 : 청약홈 분양정보·경쟁률 조회, 당첨가점은 해당지역 기준)'
+    add_text(s, X, y + 250000, W, 1400000, '\n'.join(' - ' + t for t in items), size=8)
 
 
 # ------------------------------------------------------------------ 단지별 3쪽
@@ -452,6 +494,7 @@ def build(tpl, out, only=None):
     deck = Deck(tpl)
     ds = [D for D in ALL if only in (None, D['key'])]
     if len(ds) == 2: page_compare(deck)
+    page_comp(deck, ds)
     for D in ds:
         page_overview(deck, D); page_price(deck, D); page_terms(deck, D)
     deck.finish(out)
@@ -481,6 +524,8 @@ def export_json(D, path, file, combo=None):
                title=D['title'], made=MADE, overview=D['overview'], rules=D['rules'],
                supply=[dict(type=t, ex=ex, su=su, py=round(su * PY, 2), total=tot, special=sp, general=ge) for t, ex, su, tot, sp, ge in D['supply']],
                price=price, all=dict(units=D['tu'], avg=round(D['avg'] / 1000), avgPy=r10(D['avgpy']), avgExt=round((D['tamt'] + D['text']) / D['tu'] / 1000), avgExtPy=r10(D['avgpy_ext'])),
+               comp=dict(rows=[dict(type=x['type'], gen=x['gen'], req=x['req'], rate=round(x['rate'], 2), spc=x['spc'], spn=x['spn'], srate=round(x['srate'], 2), lo=x['lo'], hi=x['hi'], avg=x['avg']) for x in D['CR']],
+                         gen=D['c_gen'], req=D['c_req'], rate=round(D['c_req'] / D['c_gen'], 2), spc=D['c_spc'], spn=D['c_spn'], srate=round(D['c_spn'] / D['c_spc'], 2)),
                pay=D['pay'], options=D['options'], sched=sched, todo=D['todo'])
     if combo: out['combo'] = combo
     json.dump(out, open(path, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))

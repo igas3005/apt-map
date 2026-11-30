@@ -112,6 +112,19 @@ async function openNotice(id, pan) {
       )
       .join('') +
     '</table></details>';
+  if (d.comp) {
+    const c = d.comp;
+    h +=
+      '<div class="sec">청약 경쟁률 (1순위 해당지역)</div><table><tr><th>타입</th><th>일반</th><th>접수</th><th>경쟁률</th><th>특공 경쟁률</th><th>당첨가점</th></tr>' +
+      c.rows
+        .map(
+          x =>
+            `<tr><td>${esc(x.type)}</td><td>${num(x.gen)}</td><td>${num(x.req)}</td><td>${x.rate.toFixed(2)}</td><td>${x.spc ? x.srate.toFixed(2) : '-'}</td><td>${x.lo}~${x.hi}</td></tr>`,
+        )
+        .join('') +
+      `<tr><td><b>전체</b></td><td>${num(c.gen)}</td><td>${num(c.req)}</td><td><b>${c.rate.toFixed(2)}</b></td><td>${c.srate.toFixed(2)}</td><td></td></tr></table>` +
+      '<div class="note">청약홈 접수현황 기준. 경쟁률 = 1순위 해당지역 접수건수 ÷ 일반공급 세대수, 특공 경쟁률 = 신청건수 ÷ 특별공급 세대수.</div>';
+  }
   h += '<div class="sec">납부 조건</div>' + kv(d.pay.map(r => [r[0] + ' ' + r[1], r[2]]));
   h +=
     '<div class="sec">공급 세대</div><table><tr><th>타입</th><th>전용㎡</th><th>총</th><th>특별</th><th>일반</th></tr>' +
