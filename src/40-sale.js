@@ -527,7 +527,7 @@ async function openSale(id) {
     '</table>';
   h += '<div id="sx"><div class="note">주택형·경쟁률 불러오는 중…</div></div><div id="sv"></div>';
   h +=
-    '<div class="reqbox"><button id="rq" class="pri">모집공고 요약 요청하기</button><div id="rqo" class="note">층별 분양가·발코니 확장비·중도금 조건을 정리한 요약과 PPT를 Claude에게 요청할 때 눌러 주세요.</div></div>';
+    '<div class="reqbox"><button id="rq" class="pri">모집공고 요약 요청하기</button><div id="rqo" class="note">층별 분양가·발코니 확장비 등을 정리한 PPT와 엑셀 2종을 Claude에게 요청할 때 눌러 주세요.</div></div>';
   el.innerHTML = h;
   $('#dx').onclick = () => {
     xsel = null;
@@ -537,11 +537,11 @@ async function openSale(id) {
     renderSaleList();
   };
   $('#rq').onclick = () => {
-    const txt = `아래 단지 입주자모집공고를 분석해서 회사 양식 PPT로 만들고, 사이트(apt-map)에도 요약을 올려줘.\n- 단지명: ${name}\n- 주택관리번호: ${id}\n- 공급위치: ${addr}\n- 모집공고일: ${r.RCRIT_PBLANC_DE || ''}\n- 청약홈 공고: ${r.PBLANC_URL || ''}\n(공고문 PDF 첨부)`;
+    const txt = `${name} 공고문 분석해줘\n- 주택관리번호: ${id}`;
     const done = ok => {
       $('#rqo').innerHTML =
         (ok ? '<b>요청 문구를 복사했어요.</b> ' : '<b>아래 문구를 복사하세요.</b> ') +
-        'Claude 대화창에 붙여넣고, 청약홈에서 받은 공고문 PDF를 함께 첨부해 보내면 돼요. 완성되면 이 단지에 "분석 요약"이 붙어요.' +
+        'Claude 대화창에 붙여넣고, 청약홈에서 받은 공고문 PDF를 함께 첨부해 보내면 PPT·분양가 엑셀·청약경쟁률 엑셀 3종이 나와요.' +
         ` <a href="https://claude.ai" target="_blank" rel="noopener">Claude 열기</a><textarea readonly style="width:100%;height:110px;margin-top:6px;font:12px/1.4 inherit">${esc(txt)}</textarea>`;
     };
     try {
