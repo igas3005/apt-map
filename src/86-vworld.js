@@ -403,7 +403,8 @@ async function nedFetch1(pnu, key, domain) {
   const ways = NEDWAY ? [NEDWAY] : ['fetch', 'jsonp'];
   let last;
   for (const w of ways) {
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
+      if (i) await sleep(i === 1 ? 1500 : 4000); // 끊겼으면 잠깐 쉬었다가 다시
       try {
         let d;
         if (w === 'fetch') {
@@ -422,7 +423,7 @@ async function nedFetch1(pnu, key, domain) {
         return d;
       } catch (e) {
         last = e;
-        if (e.cors) break; // 이 방식은 막힘 → 다음 방식
+        if (e.cors && !NEDWAY) break; // 처음부터 막힌 방식 → 다음 방식 (한 번 통한 방식이면 일시 장애로 보고 다시 시도)
         if (!e.to && !e.net) throw e;
       }
     }
@@ -456,14 +457,18 @@ function nedLand(pnu) {
 // 후보 필지들 중 공부 면적이 거래면적과 같고(±0.1㎡) 용도지역도 같은 필지만 남긴다. 조회를 못 하면 null(원래 후보 유지)
 // 이번 조회의 공부상 면적 대조 현황 (화면 안내용): 시도한 거래, 새로 받은 필지, 면적이 있는 필지, 1개로 좁힌 거래
 const NEDST = { try: 0, got: 0, ok: 0, one: 0, fail: 0, way: '' };
-// 동시에 3건까지만 부른다 (한꺼번에 많이 부르면 브이월드가 끊는다). 한 필지 실패는 그 필지만 '모름'으로 두고,
-// 연속 8번 실패하거나 인증키 오류일 때만 이번 조회의 공부면적 대조를 멈춘다.
+// 동시에 2건, 0.25초 간격으로만 부른다 (한꺼번에 많이 부르면 브이월드가 끊는다). 한 필지 실패는 그 필지만 '모름'으로 두고,
+// 연속 12번 실패하거나 인증키 오류일 때만 이번 조회의 공부면적 대조를 멈춘다.
 let NEDRUN = 0,
   NEDBAD = 0;
 const NEDQ = [];
+let NEDLAST = 0;
 async function nedSlot(fn) {
-  while (NEDRUN >= 3) await new Promise(r => NEDQ.push(r));
+  while (NEDRUN >= 2) await new Promise(r => NEDQ.push(r));
   NEDRUN++;
+  const gap = NEDLAST + 250 - Date.now(); // 호출 사이 최소 0.25초
+  NEDLAST = Math.max(Date.now(), NEDLAST + 250);
+  if (gap > 0) await sleep(gap);
   try {
     return await fn();
   } finally {
@@ -474,7 +479,7 @@ async function nedSlot(fn) {
 }
 async function nedNarrow(code10, t, hit) {
   NEDST.try++;
-  if (!NEDKEY || NEDERR.msg || hit.length > 40) return null;
+  if (!NEDKEY || NEDERR.msg || hit.length > 30) return null;
   const info = await Promise.all(
     hit.map(async p => {
       if (NEDERR.msg) return [p, undefined];
@@ -484,7 +489,7 @@ async function nedNarrow(code10, t, hit) {
         return [p, r];
       } catch (e) {
         if (!e.to && !e.net) NEDERR.msg = e.msg || '국가중점 API 조회 실패';
-        else if (++NEDBAD >= 8) NEDERR.msg = (e.msg || '국가중점 API 접속 실패') + ' (연속 8회)';
+        else if (++NEDBAD >= 12) NEDERR.msg = (e.msg || '국가중점 API 접속 실패') + ' (연속 12회)';
         NEDST.fail++;
         return [p, undefined];
       }
@@ -545,7 +550,7 @@ async function vwEstimate(kind, near, tok) {
     t.vw = true;
     const jm = vwJm(t.kind),
       re = vwMaskRe(t.jibun),
-      tol = NEDKEY && !NEDERR.msg ? Math.max(t.area * 0.06, 3) : Math.max(t.area * 0.03, 2), // 공부 면적으로 다시 맞출 수 있으면 넓게 추린다
+      tol = NEDKEY && !NEDERR.msg ? Math.max(t.area * 0.045, 2.5) : Math.max(t.area * 0.03, 2), // 공부 면적으로 다시 맞출 수 있으면 넓게 추린다
       hit0 = ids.flatMap(i => VWPARC.get(i)).filter(p => p[1] === jm && Math.abs(p[2] - t.area) <= tol && (!re || re.test(p[0])));
     let hit = hit0;
     if (hit0.length > 1 || (hit0.length === 1 && NEDKEY)) {
