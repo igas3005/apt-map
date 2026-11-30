@@ -376,10 +376,28 @@ function nedJsonp(url, ms) {
     document.head.appendChild(s);
   });
 }
+// 국가중점 키가 거부되면(INCORRECT_KEY) 2D데이터 키(국가중점 API를 같이 체크한 경우)와 도메인 표기 3가지를 차례로 시도하고, 처음 통한 조합을 기억한다
+let NEDOK = null;
 async function nedFetch(pnu) {
+  const h = location.hostname,
+    combos = NEDOK ? [NEDOK] : [...new Set([NEDKEY, VWKEY].filter(Boolean))].flatMap(k => [h, 'https://' + h, 'http://' + h].map(d => [k, d]));
+  let last;
+  for (const c of combos) {
+    const d = await nedFetch1(pnu, c[0], c[1]);
+    const box = (d && (d.landCharacteristicss || d.landCharacteristics)) || {};
+    if (/KEY|DOMAIN/i.test(box.resultCode || '') && !NEDOK) {
+      last = d;
+      continue;
+    }
+    NEDOK = c;
+    return d;
+  }
+  return last;
+}
+async function nedFetch1(pnu, key, domain) {
   const url =
     'https://api.vworld.kr/ned/data/getLandCharacteristics?' +
-    new URLSearchParams({ key: NEDKEY, domain: location.hostname, pnu, format: 'json', numOfRows: '20', pageNo: '1' });
+    new URLSearchParams({ key, domain, pnu, format: 'json', numOfRows: '20', pageNo: '1' });
   const ways = NEDWAY ? [NEDWAY] : ['fetch', 'jsonp'];
   let last;
   for (const w of ways) {
@@ -417,7 +435,8 @@ function nedPick(d) {
   if (!f.length) {
     const code = box.resultCode || (d && d.response && d.response.status) || '';
     const msg = box.resultMsg || (d && d.response && d.response.error && d.response.error.text) || '';
-    if (code && !/^(0+|NORMAL|OK|NOT_FOUND)$/i.test(code) && !/정상|없음/.test(msg)) throw { msg: '국가중점 API 오류: ' + (msg || code) };
+    if (code && !/^(0+|NORMAL|OK|NOT_FOUND)$/i.test(code) && !/정상|없음/.test(msg))
+      throw { msg: '국가중점 API 오류: ' + (msg || code) + (/KEY/i.test(code) ? ' (브이월드 인증키 관리에서 국가중점 API 사용 여부·서비스 URL 확인 필요)' : '') };
     return null;
   }
   f.sort((a, b) => (+b.stdrYear || 0) - (+a.stdrYear || 0));
