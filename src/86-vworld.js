@@ -397,7 +397,7 @@ async function nedFetch(pnu) {
 async function nedFetch1(pnu, key, domain) {
   const url =
     'https://api.vworld.kr/ned/data/getLandCharacteristics?' +
-    new URLSearchParams({ key, domain, pnu, format: 'json', numOfRows: '20', pageNo: '1' });
+    new URLSearchParams({ key, domain, pnu, format: 'json', numOfRows: '100', pageNo: '1' });
   const ways = NEDWAY ? [NEDWAY] : ['fetch', 'jsonp'];
   let last;
   for (const w of ways) {
