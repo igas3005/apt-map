@@ -415,11 +415,9 @@ function setAsset(a) {
   OF.sel = null;
   LC.sel = null;
   xsel = null;
-  noticeSel = null;
   $('#detail').hidden = true;
   renderPins();
   renderExtraPins();
-  renderNoticePins();
   if (S.tab === 'sale') {
     renderSaleTab();
     loadSaleTab();

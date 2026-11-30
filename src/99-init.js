@@ -132,7 +132,6 @@ function bind() {
     if (!d) return;
     if (d.dataset.lid) openLC(d.dataset.lid, true);
     else if (d.dataset.oid) openOffi(d.dataset.oid, true);
-    else if (d.dataset.nid) openNotice(d.dataset.nid, true);
     else if (d.dataset.sid) openSale(d.dataset.sid);
     else if (d.dataset.vid) openSilv(d.dataset.vid);
     else select(+d.dataset.id, true);
@@ -254,7 +253,6 @@ async function init() {
   geocoder = new kakao.maps.services.Geocoder();
   places = new kakao.maps.services.Places();
   kakao.maps.event.addListener(map, 'zoom_changed', () => renderPins());
-  loadNotices();
   kakao.maps.event.addListener(map, 'click', ev => {
     const ll = ev.latLng,
       lat = ll.getLat(),

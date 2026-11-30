@@ -4,7 +4,7 @@ function setCenter(lat, lon, label, o) {
   o = o || {};
   S.center = { lat, lon, label };
   S.sel = null;
-  if (!noticeSel) $('#detail').hidden = true;
+  $('#detail').hidden = true;
   xsel = null;
   X.silv = [];
   renderExtraPins();
@@ -132,10 +132,6 @@ function renderList() {
   el.innerHTML = h + nl;
 }
 function select(id, pan) {
-  if (noticeSel) {
-    noticeSel = null;
-    renderNoticePins();
-  }
   if (xsel) {
     xsel = null;
     renderExtraPins();

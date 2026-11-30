@@ -262,9 +262,8 @@ function renderSaleList() {
     h += rows
       .slice(0, 200)
       .map(r => {
-        const id = rowId(r),
-          an = NOTICES.some(n => n.id === id);
-        return `<div class="item${xsel === 's' + id ? ' sel' : ''}" data-sid="${esc(id)}"><div class="n"><div class="nm">${esc(r.HOUSE_NM || '(이름 없음)')}</div><div class="ad">${esc(r.HSSPLY_ADRES || '')}</div><div class="inf">${r._o && typeOf(r) ? esc(typeOf(r)) + ' · ' : ''}공고 ${esc(r.RCRIT_PBLANC_DE || '-')} · ${esc(r.TOT_SUPLY_HSHLDCO == null ? '-' : r.TOT_SUPLY_HSHLDCO)}${r._o ? '실' : '세대'}${r.MVN_PREARNGE_YM ? ' · 입주 ' + esc(r.MVN_PREARNGE_YM) : ''}</div></div><div class="px"><small>${an ? '분석 요약 있음' : '경쟁률'}</small></div></div>`;
+        const id = rowId(r);
+        return `<div class="item${xsel === 's' + id ? ' sel' : ''}" data-sid="${esc(id)}"><div class="n"><div class="nm">${esc(r.HOUSE_NM || '(이름 없음)')}</div><div class="ad">${esc(r.HSSPLY_ADRES || '')}</div><div class="inf">${r._o && typeOf(r) ? esc(typeOf(r)) + ' · ' : ''}공고 ${esc(r.RCRIT_PBLANC_DE || '-')} · ${esc(r.TOT_SUPLY_HSHLDCO == null ? '-' : r.TOT_SUPLY_HSHLDCO)}${r._o ? '실' : '세대'}${r.MVN_PREARNGE_YM ? ' · 입주 ' + esc(r.MVN_PREARNGE_YM) : ''}</div></div><div class="px"><small>경쟁률</small></div></div>`;
       })
       .join('');
     if (rows.length > 200) h += '<div class="lh">최근 200건만 표시했어요. 시군구나 단지명으로 좁혀 보세요.</div>';
@@ -508,14 +507,11 @@ async function saleExtra(id, offi) {
 async function openSale(id) {
   const r = SALEROW.get(id);
   if (!r) return;
-  if (NOTICES.some(n => n.id === id)) return openNotice(id, true);
   xsel = 's' + id;
-  noticeSel = null;
   S.sel = null;
   salePin = null;
   renderPins();
   renderExtraPins();
-  renderNoticePins();
   renderSaleList();
   const name = r.HOUSE_NM || '',
     addr = r.HSSPLY_ADRES || '',
@@ -615,11 +611,9 @@ function openSilv(key) {
   const g = X.silv.find(s => s.key === key);
   if (!g) return;
   xsel = 'v' + key;
-  noticeSel = null;
   S.sel = null;
   renderPins();
   renderExtraPins();
-  renderNoticePins();
   const el = $('#detail');
   el.hidden = false;
   el.scrollIntoView({ block: 'nearest' });
