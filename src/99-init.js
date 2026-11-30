@@ -149,14 +149,35 @@ function loadKakao() {
     document.head.appendChild(s);
   });
 }
+// 인증키 칸 3개(국토부·브이월드·국가중점)를 접히는 상자 하나에 모은다. 키가 다 있으면 접어 두고, 빠진 키가 있으면 펼친다.
+function keyFold() {
+  let f = document.getElementById('keyfold');
+  if (!f) {
+    f = document.createElement('details');
+    f.id = 'keyfold';
+    f.className = 'keyfold';
+    f.innerHTML = '<summary></summary>';
+    $('.ctrl').after(f);
+  }
+  return f;
+}
+function keyFoldSum() {
+  const f = document.getElementById('keyfold');
+  if (!f) return;
+  const ks = [['국토부', KEY], ['브이월드', typeof VWKEY !== 'undefined' && VWKEY], ['국가중점', typeof NEDKEY !== 'undefined' && NEDKEY]],
+    miss = ks.filter(k => !k[1]).map(k => k[0]);
+  f.querySelector('summary').textContent = miss.length ? `인증키 설정 · ${miss.join('·')} 키 없음` : '인증키 설정 · 3개 사용 중';
+  if (miss.length && !f.dataset.touched) f.open = true;
+}
 function renderKey() {
   let el = $('#keybox');
   if (!el) {
     el = document.createElement('div');
     el.id = 'keybox';
     el.className = 'keybox';
-    $('.ctrl').after(el);
+    keyFold().appendChild(el);
   }
+  setTimeout(keyFoldSum);
   if (KEY) {
     el.innerHTML = '<span>국토부 인증키 ' + (KEY === DEFKEY.molit ? '사이트 기본 키 사용 중' : '저장됨 (이 브라우저에만)') + '</span> <button id="kchg">변경</button>';
     $('#kchg').onclick = () => {
@@ -190,6 +211,8 @@ async function init() {
   bind();
   renderKey();
   renderVwKey();
+  keyFoldSum();
+  keyFold().addEventListener('toggle', e => (e.currentTarget.dataset.touched = '1'));
   renderList();
   await loadCaches();
   try {

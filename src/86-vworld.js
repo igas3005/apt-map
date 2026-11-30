@@ -30,6 +30,7 @@ function renderVwKey() {
   nedKeyBox();
 }
 function nedKeyBox() {
+  setTimeout(keyFoldSum);
   let el = document.getElementById('nedbox');
   if (!el) {
     el = document.createElement('div');
@@ -63,6 +64,7 @@ function nedKeyBox() {
   };
 }
 function vwKeyBox() {
+  setTimeout(keyFoldSum);
   let el = document.getElementById('vwbox');
   if (!el) {
     el = document.createElement('div');
