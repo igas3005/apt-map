@@ -48,7 +48,7 @@ async function exportLC() {
     for (const it of items)
       for (const t of LC.sum.get(it.g.key).arr) rows.push({ g: it.g, d: it.d, t });
     rows.sort((a, b) => b.t.ymd - a.t.ymd || a.d - b.d);
-    const gb = r => (r.g.masked ? (r.t.cand ? `비공개(후보 ${r.t.cand}필지)` : '비공개(동 단위)') : r.g.est ? '추정' : '공개');
+    const gb = r => (r.g.masked ? (r.t.cand ? `비공개(후보 ${r.t.cand}필지: ${r.t.candTxt || ''})` : '비공개(동 단위)') : r.g.est ? (r.t.ned ? '추정(공부면적)' : '추정') : '공개');
     rows.forEach((r, i) => {
       const n = i + 2,
         t = r.t,
@@ -114,7 +114,7 @@ async function exportLC() {
       ['평균 평당가(원/평)', { formula: `AVERAGE(${rng(pc)})` }, ''],
       ['최고 평당가(원/평)', { formula: `MAX(${rng(pc)})` }, ''],
       ['최저 평당가(원/평)', { formula: `MIN(${rng(pc)})` }, ''],
-      ['지번 추정 거래 건수', { formula: `COUNTIF(${rng(gc)},"추정")` }, '면적 대조로 지번을 추정한 거래'],
+      ['지번 추정 거래 건수', { formula: `COUNTIF(${rng(gc)},"추정*")` }, '면적 대조로 지번을 추정한 거래'],
       ['지번 비공개 거래 건수', { formula: `COUNTIF(${rng(gc)},"비공개*")` }, '동 단위로만 알 수 있는 거래'],
     ];
     for (const s of stat) {

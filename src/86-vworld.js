@@ -4,6 +4,10 @@ let VWKEY = '';
 try {
   VWKEY = localStorage.getItem('vworld_key') || '';
 } catch (e) {}
+let NEDKEY = ''; // 국가중점(NED) API 키 — 후보 필지의 공부상 면적·용도지역 조회용 (2D데이터 키와 별도 발급)
+try {
+  NEDKEY = localStorage.getItem('vworld_ned_key') || '';
+} catch (e) {}
 let VWN = 0;
 const VWERR = { msg: '' },
   VWCODE = new Map(), // 동 키 -> 법정동코드 10자리
@@ -20,6 +24,43 @@ const vwJm = k => {
   return '';
 };
 function renderVwKey() {
+  vwKeyBox();
+  nedKeyBox();
+}
+function nedKeyBox() {
+  let el = document.getElementById('nedbox');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'nedbox';
+    el.className = 'keybox';
+    $('#vwbox').after(el);
+  }
+  if (NEDKEY) {
+    el.innerHTML = '<span>브이월드 국가중점 키 저장됨 (후보 필지 공부상 면적 대조용)</span> <button id="nedchg">변경</button>';
+    $('#nedchg').onclick = () => {
+      NEDKEY = '';
+      try {
+        localStorage.removeItem('vworld_ned_key');
+      } catch (e) {}
+      nedKeyBox();
+    };
+    return;
+  }
+  el.innerHTML =
+    '<input id="nedin" type="password" autocomplete="off" placeholder="브이월드 국가중점 API 키 (선택 · 후보 필지 공부상 면적 대조)"><button id="nedsave" class="pri">저장</button>';
+  $('#nedsave').onclick = () => {
+    const v = $('#nedin').value.trim();
+    if (!v) return;
+    NEDKEY = v;
+    NEDERR.msg = '';
+    try {
+      localStorage.setItem('vworld_ned_key', v);
+    } catch (e) {}
+    nedKeyBox();
+    if (isLC() && S.center) refresh(false);
+  };
+}
+function vwKeyBox() {
   let el = document.getElementById('vwbox');
   if (!el) {
     el = document.createElement('div');
@@ -34,7 +75,7 @@ function renderVwKey() {
       try {
         localStorage.removeItem('vworld_key');
       } catch (e) {}
-      renderVwKey();
+      vwKeyBox();
     };
     return;
   }
@@ -47,7 +88,7 @@ function renderVwKey() {
     try {
       localStorage.setItem('vworld_key', v);
     } catch (e) {}
-    renderVwKey();
+    vwKeyBox();
     if (isLC() && S.center) refresh(false);
   };
 }
@@ -215,6 +256,7 @@ const VWPEND = new Map(),
 let VWDOWN = 0;
 function vwReset() {
   VWERR.msg = '';
+  NEDERR.msg = '';
   VWDOWN = 0;
   VWBAD.clear();
 }
@@ -299,10 +341,111 @@ async function vwEnrich(kind, groups, tok) {
   });
   if (LC.vw) LC.vw.jfail = fail;
 }
+// ---- 국가중점(NED) 토지특성: 후보 필지의 공부상 면적·용도지역·지목 ----
+// 지적도 경계로 계산한 면적은 공부 면적과 몇 % 차이가 나서 후보가 여러 개 남는다. 후보만 필지별로 공부 면적을 받아 거래면적과 정확히 맞춘다.
+const NEDERR = { msg: '' };
+let NEDWAY = ''; // 'fetch' | 'jsonp' — 처음 성공한 호출 방식을 기억
+const vwPnu = (code10, jb) => {
+  const m = String(jb).match(/^(산)?(\d+)(?:-(\d+))?$/);
+  return m ? code10 + (m[1] ? '2' : '1') + m[2].padStart(4, '0') + (m[3] || '0').padStart(4, '0') : '';
+};
+function nedJsonp(url, ms) {
+  return new Promise((res, rej) => {
+    const cb = 'nedcb' + ++VWN,
+      s = document.createElement('script');
+    const done = () => {
+      clearTimeout(t);
+      window[cb] = () => {};
+      s.remove();
+    };
+    const t = setTimeout(() => {
+      done();
+      rej({ msg: '국가중점 API 응답 시간 초과', to: true });
+    }, ms);
+    window[cb] = d => {
+      done();
+      res(d);
+    };
+    s.onerror = () => {
+      done();
+      rej({ msg: '국가중점 API 접속 실패', net: true });
+    };
+    s.src = url + '&callback=' + cb;
+    document.head.appendChild(s);
+  });
+}
+async function nedFetch(pnu) {
+  const url =
+    'https://api.vworld.kr/ned/data/getLandCharacteristics?' +
+    new URLSearchParams({ key: NEDKEY, domain: location.hostname, pnu, format: 'json', numOfRows: '20', pageNo: '1' });
+  const ways = NEDWAY ? [NEDWAY] : ['fetch', 'jsonp'];
+  let last;
+  for (const w of ways) {
+    for (let i = 0; i < 2; i++) {
+      try {
+        let d;
+        if (w === 'fetch') {
+          const ac = new AbortController(),
+            tm = setTimeout(() => ac.abort(), 15000 + i * 10000);
+          try {
+            const r = await fetch(url, { signal: ac.signal });
+            d = await r.json();
+          } catch (e) {
+            throw e.name === 'AbortError' ? { msg: '국가중점 API 응답 시간 초과', to: true } : { msg: '국가중점 API를 브라우저에서 부르지 못했어요 (CORS)', net: true, cors: true };
+          } finally {
+            clearTimeout(tm);
+          }
+        } else d = await nedJsonp(url, 15000 + i * 10000);
+        NEDWAY = w;
+        return d;
+      } catch (e) {
+        last = e;
+        if (e.cors) break; // 이 방식은 막힘 → 다음 방식
+        if (!e.to && !e.net) throw e;
+      }
+    }
+  }
+  throw last;
+}
+// 응답에서 가장 최근 기준연도 행을 고른다: { ar 공부면적㎡, zone 용도지역, jm 지목 }
+function nedPick(d) {
+  const box = (d && (d.landCharacteristicss || d.landCharacteristics)) || {};
+  let f = box.field || [];
+  if (!Array.isArray(f)) f = [f];
+  if (!f.length) {
+    const code = box.resultCode || (d && d.response && d.response.status) || '';
+    const msg = box.resultMsg || (d && d.response && d.response.error && d.response.error.text) || '';
+    if (code && !/^(0+|NORMAL|OK|NOT_FOUND)$/i.test(code) && !/정상|없음/.test(msg)) throw { msg: '국가중점 API 오류: ' + (msg || code) };
+    return null;
+  }
+  f.sort((a, b) => (+b.stdrYear || 0) - (+a.stdrYear || 0));
+  const r = f[0];
+  return { ar: parseFloat(r.lndpclAr) || 0, zone: String(r.prposArea1Nm || '').trim(), jm: String(r.lndcgrCodeNm || '').trim() };
+}
+function nedLand(pnu) {
+  return cachedMonth('ned1', pnu, '200001', async () => nedPick(await nedFetch(pnu)));
+}
+// 후보 필지들 중 공부 면적이 거래면적과 같고(±0.1㎡) 용도지역도 같은 필지만 남긴다. 조회를 못 하면 null(원래 후보 유지)
+async function nedNarrow(code10, t, hit) {
+  if (!NEDKEY || NEDERR.msg || hit.length > 40) return null;
+  const info = [];
+  try {
+    await pool(hit, 4, async p => {
+      info.push([p, await nedLand(vwPnu(code10, p[0]))]);
+    });
+  } catch (e) {
+    NEDERR.msg = e.msg || '국가중점 API 조회 실패';
+    return null;
+  }
+  const tz = typeof zn === 'function' ? zn(t.zone) : '';
+  return info
+    .filter(([, r]) => r && r.ar > 0 && Math.abs(r.ar - t.area) <= 0.1 && (!tz || !r.zone || zn(r.zone) === tz))
+    .map(([p]) => p);
+}
 // near: 반경 근처 필지 묶음들. 가려진 묶음의 거래를 필지로 옮기고 새 필지 묶음을 near에 더한다.
 async function vwEstimate(kind, near, tok) {
   vwReset();
-  const st = { est: 0, cand: 0, none: 0, fail: 0, skip: 0, jfail: 0 };
+  const st = { est: 0, cand: 0, none: 0, fail: 0, skip: 0, jfail: 0, ned: 0 };
   LC.vw = st;
   if (!VWKEY || kind !== 'land') return;
   const ms = near.filter(g => g.masked && g.trades.some(t => !t.vw && !t.share && vwJm(t.kind)));
@@ -337,16 +480,28 @@ async function vwEstimate(kind, near, tok) {
   });
   if (tok !== S.token) return;
   // 3) 면적·지목·지번 패턴 대조
-  for (const { g, t, ids } of jobs) {
+  let m = 0;
+  await pool(jobs, 3, async ({ g, t, ids }) => {
+    if (tok !== S.token) return;
     if (ids.some(i => !VWPARC.has(i))) {
       st.fail++; // 못 받은 묶음이 있으면 t.vw를 남기지 않아 다시 시도 때 이어서 대조한다
-      continue;
+      return;
     }
+    if (NEDKEY && jobs.length > 3) status(`공부상 면적 대조 중… ${++m}/${jobs.length}`);
     t.vw = true;
     const jm = vwJm(t.kind),
       re = vwMaskRe(t.jibun),
-      tol = Math.max(t.area * 0.03, 2),
-      hit = ids.flatMap(i => VWPARC.get(i)).filter(p => p[1] === jm && Math.abs(p[2] - t.area) <= tol && (!re || re.test(p[0])));
+      tol = NEDKEY && !NEDERR.msg ? Math.max(t.area * 0.06, 3) : Math.max(t.area * 0.03, 2), // 공부 면적으로 다시 맞출 수 있으면 넓게 추린다
+      hit0 = ids.flatMap(i => VWPARC.get(i)).filter(p => p[1] === jm && Math.abs(p[2] - t.area) <= tol && (!re || re.test(p[0])));
+    let hit = hit0;
+    if (hit0.length > 1 || (hit0.length === 1 && NEDKEY)) {
+      const nh = await nedNarrow(ids[0].slice(0, 10), t, hit0);
+      if (nh) {
+        t.ned = true;
+        st.ned++;
+        if (nh.length) hit = nh; // 공부 면적이 맞는 필지가 없으면(분할·합병 등) 지적도 면적 후보를 그대로 둔다
+      }
+    }
     if (hit.length === 1) {
       const p = hit[0],
         key = g.code + '|' + g.umd + '|' + p[0];
@@ -364,7 +519,7 @@ async function vwEstimate(kind, near, tok) {
       t.candTxt = hit.slice(0, 6).map(p => p[0]).join(', ') + (hit.length > 6 ? ' …' : '');
       st.cand++;
     } else st.none++;
-  }
+  });
 }
 // 대상지(검색·클릭한 위치)의 용도지역 — 브이월드 용도지역 도면(도시·관리·농림·자연환경보전) 4종을 점으로 조회
 const VWZONE = new Map();

@@ -271,7 +271,8 @@ async function refreshLC(fit) {
       m = [];
     if (VWERR.msg) m.push(VWERR.msg + ' — 지번 추정 없이 표시해요.');
     else {
-      if (v.est || v.cand) m.push(`가려진 거래 중 ${v.est}건은 필지로 추정했고 ${v.cand}건은 후보가 여러 개라 동 묶음에 남겼어요.`);
+      if (v.est || v.cand) m.push(`가려진 거래 중 ${v.est}건은 필지로 추정했고 ${v.cand}건은 후보가 여러 개라 동 묶음에 남겼어요${v.ned ? ` (공부상 면적 대조 ${v.ned}건)` : ''}.`);
+      if (NEDERR.msg) m.push(NEDERR.msg + ' — 공부상 면적 대조 없이 지적도 면적으로만 추정했어요.');
       if (v.fail || v.jfail)
         m.push(`브이월드 응답이 늦어 ${v.fail ? `가려진 거래 ${v.fail}건의 지번 추정` : ''}${v.fail && v.jfail ? '과 ' : ''}${v.jfail ? `${v.jfail}곳의 공시지가` : ''}을(를) 못 했어요. 목록 위 「브이월드 다시 시도」로 이어 받을 수 있어요(받은 부분은 저장돼 바로 나와요).`);
     }
@@ -522,7 +523,7 @@ function renderLCDetail() {
         .slice(0, 30)
         .map(t =>
           land
-            ? `<tr><td>${ds(t.ymd)}</td><td>${esc(t.jibun)}${t.est ? '<br><small>추정</small>' : t.cand ? `<br><small title="${esc(t.candTxt)}">후보 ${t.cand}필지</small>` : ''}</td><td>${esc(t.kind)}</td><td>${esc(t.zone)}</td><td>${Math.round(t.area).toLocaleString('ko-KR')}㎡<br><small>${(t.area / PY).toFixed(0)}평${t.share ? ' · 지분' : ''}</small></td><td><b>${eokFull(t.amt)}</b></td><td>${Math.round(lcUnit(t)).toLocaleString('ko-KR')}만</td>${g.jiga ? `<td>${(lcRatio(t, g) || 0).toFixed(1)}배</td>` : ''}</tr>`
+            ? `<tr><td>${ds(t.ymd)}</td><td>${esc(t.jibun)}${t.est ? `<br><small>추정${t.ned ? '(공부면적)' : ''}</small>` : t.cand ? `<br><small>후보 ${t.cand}필지${t.ned ? '(공부면적)' : ''}<br>${esc(t.candTxt)}</small>` : ''}</td><td>${esc(t.kind)}</td><td>${esc(t.zone)}</td><td>${Math.round(t.area).toLocaleString('ko-KR')}㎡<br><small>${(t.area / PY).toFixed(0)}평${t.share ? ' · 지분' : ''}</small></td><td><b>${eokFull(t.amt)}</b></td><td>${Math.round(lcUnit(t)).toLocaleString('ko-KR')}만</td>${g.jiga ? `<td>${(lcRatio(t, g) || 0).toFixed(1)}배</td>` : ''}</tr>`
             : `<tr><td>${ds(t.ymd)}</td><td>${esc(t.jibun)}${t.est ? '<br><small>추정</small>' : t.cand ? `<br><small title="${esc(t.candTxt)}">후보 ${t.cand}필지</small>` : ''}</td><td>${esc(t.kind)}<br><small>${esc(t.zone)}${t.by ? ' · ' + t.by + '년' : ''}</small></td><td>${Math.round(t.bArea).toLocaleString('ko-KR')} / ${t.pArea ? Math.round(t.pArea).toLocaleString('ko-KR') : '-'}㎡</td><td>${t.floor || '-'}</td><td><b>${eokFull(t.amt)}</b></td><td>${Math.round(lcUnit(t)).toLocaleString('ko-KR')}만</td></tr>`,
         )
         .join('') +
