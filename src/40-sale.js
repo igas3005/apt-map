@@ -237,16 +237,6 @@ function renderSaleList() {
   const el = document.getElementById('slist');
   if (!el || S.tab !== 'sale') return;
   let h = '';
-  if (NOTICES.length && S.asset === 'apt')
-    h +=
-      '<details class="nbox"><summary>분석해 둔 모집공고 요약·PPT ' +
-      NOTICES.length +
-      '건 보기</summary>' +
-      NOTICES.map(
-        n =>
-          `<div class="item nitem" data-nid="${esc(n.id)}"><div class="n"><div class="nm">${esc(n.name)}</div><div class="ad">${esc(n.addr)} · 공고 ${esc(n.noticeDate)}</div></div><div class="px"><small>요약·PPT</small></div></div>`,
-      ).join('') +
-      '</details>';
   h +=
     '<div class="lh"><button id="sre" style="float:right;padding:2px 9px;font-size:12px">다시 조회</button><b>청약홈 분양정보' +
     (S.asset === 'offi' ? ' (오피스텔·도시형·생활숙박)' : '') +
