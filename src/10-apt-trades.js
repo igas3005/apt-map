@@ -30,6 +30,7 @@ let KEY = '';
 try {
   KEY = localStorage.getItem('molit_key') || '';
 } catch (e) {}
+if (!KEY) KEY = DEFKEY.molit || '';
 const nn = s =>
   String(s || '')
     .replace(/\(.*?\)/g, '')

@@ -158,7 +158,7 @@ function renderKey() {
     $('.ctrl').after(el);
   }
   if (KEY) {
-    el.innerHTML = '<span>국토부 인증키 저장됨 (이 브라우저에만)</span> <button id="kchg">변경</button>';
+    el.innerHTML = '<span>국토부 인증키 ' + (KEY === DEFKEY.molit ? '사이트 기본 키 사용 중' : '저장됨 (이 브라우저에만)') + '</span> <button id="kchg">변경</button>';
     $('#kchg').onclick = () => {
       KEY = '';
       S.hasData = false;

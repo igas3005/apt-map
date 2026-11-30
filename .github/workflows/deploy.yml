@@ -36,6 +36,7 @@ jobs:
         run: |
           V="${GITHUB_SHA::7}"
           sed -i "s|href=\"style.css\"|href=\"style.css?v=$V\"|; s|src=\"config.js\"|src=\"config.js?v=$V\"|; s|src=\"app.js\"|src=\"app.js?v=$V\"|" site/index.html
+          sed -i "s|src=\"keys.js\"|src=\"keys.js?v=$V\"|" site/index.html
           grep -n "?v=" site/index.html
 
       - uses: actions/configure-pages@v5

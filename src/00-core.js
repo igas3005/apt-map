@@ -38,6 +38,7 @@ function fetch(u, opt) {
   });
 }
 const cfg = window.APP_CONFIG || {};
+const DEFKEY = window.APP_KEYS || {}; // site/keys.js 기본 인증키 (브라우저에 넣은 키가 우선)
 const PY = 3.3058; // ㎡ -> 평
 const SUPPLY = 1.32; // 전용 -> 공급 면적 대략 비율 (평형 표시용 추정치)
 const BANDS = [

@@ -4,10 +4,12 @@ let VWKEY = '';
 try {
   VWKEY = localStorage.getItem('vworld_key') || '';
 } catch (e) {}
+if (!VWKEY) VWKEY = DEFKEY.vworld || '';
 let NEDKEY = ''; // 국가중점(NED) API 키 — 후보 필지의 공부상 면적·용도지역 조회용 (2D데이터 키와 별도 발급)
 try {
   NEDKEY = localStorage.getItem('vworld_ned_key') || '';
 } catch (e) {}
+if (!NEDKEY) NEDKEY = DEFKEY.ned || '';
 let VWN = 0;
 const VWERR = { msg: '' },
   VWCODE = new Map(), // 동 키 -> 법정동코드 10자리
@@ -36,7 +38,7 @@ function nedKeyBox() {
     $('#vwbox').after(el);
   }
   if (NEDKEY) {
-    el.innerHTML = '<span>브이월드 국가중점 키 저장됨 (후보 필지 공부상 면적 대조용)</span> <button id="nedchg">변경</button>';
+    el.innerHTML = '<span>브이월드 국가중점 키 ' + (NEDKEY === DEFKEY.ned ? '사이트 기본 키 사용 중' : '저장됨') + ' (공부상 면적 대조용)</span> <button id="nedchg">변경</button>';
     $('#nedchg').onclick = () => {
       NEDKEY = '';
       try {
@@ -69,7 +71,7 @@ function vwKeyBox() {
     $('#keybox').after(el);
   }
   if (VWKEY) {
-    el.innerHTML = '<span>브이월드 인증키 저장됨 (토지 지번 추정용)</span> <button id="vwchg">변경</button>';
+    el.innerHTML = '<span>브이월드 인증키 ' + (VWKEY === DEFKEY.vworld ? '사이트 기본 키 사용 중' : '저장됨') + ' (토지 지번 추정용)</span> <button id="vwchg">변경</button>';
     $('#vwchg').onclick = () => {
       VWKEY = '';
       try {
