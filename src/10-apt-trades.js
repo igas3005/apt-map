@@ -8,6 +8,12 @@ const API_LIST = [
 let apiIdx = 0,
   apiLocked = false;
 // 2026년 개편으로 신설된 구는 개편 전 거래가 예전 시군구 코드에 남아 있을 수 있어 함께 조회한다.
+// 시군구 코드 집합에 옛 코드(분구·통합 전)까지 더한 집합
+const withLegacy = codes => {
+  const all = new Set(codes);
+  for (const c of codes) for (const x of LEGACY[c] || []) all.add(x);
+  return all;
+};
 const LEGACY = {
   41591: ['41590'],
   41593: ['41590'],
@@ -26,11 +32,7 @@ const LIVE = new Map(),
   UNM = [], // UNM: 단지 목록에 매칭되지 않아 버려진 실거래
   STATIC = new Set(), // 정적 단지 목록(수도권)에 있는 시군구 코드
   DYN = new Set(); // 실거래로 단지 목록을 새로 만든 시군구 코드(광역시)
-let KEY = '';
-try {
-  KEY = localStorage.getItem('molit_key') || '';
-} catch (e) {}
-if (!KEY) KEY = DEFKEY.molit || '';
+let KEY = loadKey('molit_key', 'molit');
 const nn = s =>
   String(s || '')
     .replace(/\(.*?\)/g, '')

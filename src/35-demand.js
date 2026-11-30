@@ -86,7 +86,7 @@ async function ageData(reg, ym) {
   };
 }
 async function addAgeSlide(K, pd) {
-  const { pres, page, kpi, tbl, cell, TH, chartBase, F, LX, LW, NAVY, INK, MUTE, GOLD, GOLDBG, n } = K;
+  const { pres, page, kpi, tbl, cell, TH, chartBase, F, LX, LW, NAVY, sub, MUTE, GOLD, GOLDBG, n } = K;
   let ad = null,
     err = '';
   try {
@@ -142,18 +142,7 @@ async function addAgeSlide(K, pd) {
       D0 ? `${S0.name} ${f1(b)} (${a - b >= 0 ? '+' : ''}${(a - b).toFixed(1)}%p)` : '시군구 기준(대상 동 자료 없음)',
     );
   });
-  sl.addText('연령대별 인구 비중 (%)', {
-    x: LX,
-    y: 2.75,
-    w: 7.2,
-    h: 0.26,
-    fontFace: F,
-    fontSize: 11,
-    bold: true,
-    color: INK,
-    margin: 0,
-    isTextBox: true,
-  });
+  sub(sl, '연령대별 인구 비중 (%)', LX, 2.75, 7.2);
   const lbl = AGE_GRP.map(g => g[0]),
     ser = [{ name: S0.name, labels: lbl, values: S0.b.map(v => Math.round((v / S0.tot) * 1000) / 10) }];
   if (D0) ser.push({ name: D0.name, labels: lbl, values: D0.b.map(v => Math.round((v / D0.tot) * 1000) / 10) });
@@ -178,21 +167,9 @@ async function addAgeSlide(K, pd) {
       legendFontFace: F,
     }),
   );
-  sl.addText('연령대별 인구 (명)', {
-    x: LX + 7.55,
-    y: 2.75,
-    w: 4.6,
-    h: 0.26,
-    fontFace: F,
-    fontSize: 11,
-    bold: true,
-    color: INK,
-    margin: 0,
-    isTextBox: true,
-  });
+  sub(sl, '연령대별 인구 (명)', LX + 7.55, 2.75, 4.6);
   const head = ['연령대', S0.name].concat(D0 ? [D0.name] : []).map(TH);
   const rows = AGE_GRP.map((g, i) => {
-    const st = {};
     return [cell(g[0], { align: 'left' }), cell(n(S0.b[i]))].concat(D0 ? [cell(n(D0.b[i]), { fill: { color: GOLDBG } })] : []);
   });
   rows.push(
@@ -211,7 +188,7 @@ async function addAgeSlide(K, pd) {
 }
 // 공급분석 — 입주예정물량: 청약홈 분양공고(최근 3년)의 입주예정월 기준. 인허가·착공물량은 포함하지 않는다.
 async function addSupplySlide(K, pd) {
-  const { pres, page, kpi, tbl, cell, TH, chartBase, F, LX, LW, NAVY, INK, MUTE, GOLD, GOLDBG, n, d2, d3, sido } = K,
+  const { pres, page, kpi, tbl, cell, TH, chartBase, F, LX, LW, NAVY, sub, MUTE, GOLDBG, n, d2, d3, sido } = K,
     offi = S.asset === 'offi',
     unit = offi ? '실' : '세대';
   let rows = [],
@@ -330,18 +307,7 @@ async function addSupplySlide(K, pd) {
   }
   const qv = qs.map(q => sum(fut.filter(x => qOf(x.ym) === q))),
     ql = qs.map(q => `'${String(Math.floor(q / 10)).slice(2)} ${q % 10}Q`);
-  sl.addText(`${d2} 분기별 입주예정 (${unit})`, {
-    x: LX,
-    y: 2.75,
-    w: 6.0,
-    h: 0.26,
-    fontFace: F,
-    fontSize: 11,
-    bold: true,
-    color: INK,
-    margin: 0,
-    isTextBox: true,
-  });
+  sub(sl, `${d2} 분기별 입주예정 (${unit})`, LX, 2.75, 6.0);
   sl.addChart(
     pres.ChartType.bar,
     [{ name: '입주예정', labels: ql, values: qv }],
@@ -358,18 +324,7 @@ async function addSupplySlide(K, pd) {
       barGapWidthPct: 40,
     }),
   );
-  sl.addText('입주예정 단지 (입주 빠른 순)', {
-    x: LX + 6.25,
-    y: 2.75,
-    w: 5.9,
-    h: 0.26,
-    fontFace: F,
-    fontSize: 11,
-    bold: true,
-    color: INK,
-    margin: 0,
-    isTextBox: true,
-  });
+  sub(sl, '입주예정 단지 (입주 빠른 순)', LX + 6.25, 2.75, 5.9);
   const dongOf = ad => (ad.replace(/\(.*?\)/g, ' ').match(/\s([가-힣0-9]+(?:동|읍|면|리|가))(?:\s|$|\d)/) || [])[1] || '';
   const tr = fut.slice(0, 10).map(x => {
     const st = x.mine ? { bold: true, fill: { color: GOLDBG } } : {};

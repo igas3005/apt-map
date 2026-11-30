@@ -80,18 +80,12 @@ async function regionsAround(c, rad) {
 const offiBase = g => OREGN.get(g.code) || ((OSIDO[g.code.slice(0, 2)] || '') + ' ' + g.sgg).trim();
 async function locateOffi(codes, tok, cutY, rad) {
   rad = rad || S.rad;
-  const all = new Set();
-  for (const c of codes) {
-    all.add(c);
-    (LEGACY[c] || []).forEach(x => all.add(x));
-  }
+  const all = withLegacy(codes);
   const cut = cutY || cutoff(),
-    umds = new Map();
-  for (const g of OFFI.values()) {
-    if (!all.has(g.code) || !g.trades.some(t => t[0] >= cut)) continue;
-    const k = g.code + '|' + g.umd;
-    (umds.get(k) || umds.set(k, []).get(k)).push(g);
-  }
+    umds = groupBy(
+      [...OFFI.values()].filter(g => all.has(g.code) && g.trades.some(t => t[0] >= cut)),
+      g => g.code + '|' + g.umd,
+    );
   const near = [];
   await pool([...umds.keys()], 4, async k => {
     if (tok !== S.token) return;
@@ -326,11 +320,6 @@ function renderOffiDetail() {
   const cut = cutoff(),
     all = g.trades.filter(t => t[0] >= cut),
     b = obandOf();
-  const types = new Map();
-  for (const t of all) {
-    const k = fl2(t[1]);
-    types.set(k, (types.get(k) || 0) + 1);
-  }
   if (OF.dtype == null) {
     const dom =
       dominant(
@@ -339,32 +328,15 @@ function renderOffiDetail() {
       ) || dominant(all, true);
     OF.dtype = dom ? dom.k : 'all';
   }
-  const arr = OF.dtype === 'all' ? all : all.filter(t => fl2(t[1]) === OF.dtype);
   let h = `<button class="x" id="dx">닫기</button><h2>${esc(g.name)}</h2><div class="ad">${esc(g.umd)} ${esc(g.jibun)} · 오피스텔${offiInfo(g) ? '<br>' + offiInfo(g) : ''}</div>`;
   if (!all.length) h += `<div class="note">최근 ${S.months}개월 거래가 없어요. 기간을 늘려 보세요.</div>`;
-  else {
-    h +=
-      '<div class="chips">' +
-      [...types.keys()]
-        .sort((a, c) => a - c)
-        .map(k => `<button data-t="${k}" class="${OF.dtype === k ? 'on' : ''}">전용 ${k}㎡ ${types.get(k)}</button>`)
-        .join('') +
-      `<button data-t="all" class="${OF.dtype === 'all' ? 'on' : ''}">전체 ${all.length}</button></div>`;
-    const am = arr.map(t => t[3]);
-    h += `<div class="kv"><div><small>거래 ${arr.length}건 중위</small><b>${eokFull(med(am))}</b></div><div><small>최고</small><b>${eokFull(Math.max(...am))}</b></div><div><small>최저</small><b>${eokFull(Math.min(...am))}</b></div></div>`;
-    const ch = chart(arr);
-    if (ch) h += `<div class="sec">월별 중위 거래가</div>${ch}`;
-    h +=
-      '<div class="sec">최근 거래</div><table><tr><th>계약일</th><th>전용</th><th>층</th><th>거래가</th></tr>' +
-      arr
-        .slice()
-        .sort((a, c) => c[0] - a[0])
-        .slice(0, 15)
-        .map(t => `<tr><td>${ds(t[0])}</td><td>${t[1]}㎡ (${(t[1] / PY).toFixed(1)}평)</td><td>${t[2]}</td><td><b>${eokFull(t[3])}</b></td></tr>`)
-        .join('') +
-      '</table>' +
-      '<div class="note">면적은 전용면적 기준이에요. 오피스텔은 전용률이 낮아(대개 50~60%대) 계약·공급면적과 차이가 커서, 아파트처럼 공급평형으로 환산하지 않았어요. 연한 막대는 신고 기한 때문에 아직 집계 중일 수 있는 최근 두 달이에요.</div>';
-  }
+  else
+    h += tradeBlock(all, OF.dtype, {
+      typeOf: t => fl2(t[1]),
+      chip: k => `전용 ${k}㎡`,
+      area: a => `${a}㎡ (${(a / PY).toFixed(1)}평)`,
+      note: '면적은 전용면적 기준이에요. 오피스텔은 전용률이 낮아(대개 50~60%대) 계약·공급면적과 차이가 커서, 아파트처럼 공급평형으로 환산하지 않았어요. 연한 막대는 신고 기한 때문에 아직 집계 중일 수 있는 최근 두 달이에요.',
+    });
   el.innerHTML = h;
   $('#dx').onclick = () => {
     OF.sel = null;
@@ -384,6 +356,12 @@ let FOOT0 = '';
 function setAsset(a) {
   if (S.asset === a) return;
   S.asset = a;
+  if (S.radBy[a] && S.radBy[a] !== S.rad) {
+    // 유형마다 고른 반경을 따로 기억한다 (토지는 500m로 시작)
+    S.rad = S.radBy[a];
+    $('#rad').value = String(S.rad);
+    if (circle) circle.setRadius(S.rad);
+  }
   const offi = a === 'offi',
     lc = a === 'land' || a === 'nrg';
   $('#ylab').style.display = offi ? '' : 'none';

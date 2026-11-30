@@ -4,18 +4,9 @@
 async function makeOffiReport(detail) {
   if (!S.center) return status('먼저 주소를 검색해 대상지를 정해 주세요.', true);
   if (!KEY) return status('국토부 인증키를 입력한 뒤 눌러 주세요.', true);
-  const btn = $('#rpt'),
-    btn2 = $('#rpt2');
-  btn.disabled = true;
-  if (btn2) btn2.disabled = true;
+  reportBtns(false);
   try {
-    status('오피스텔 기초자료 준비 중… 대상지 확인');
-    const reg = await centerRegion();
-    if (!reg || !reg.code) throw new Error('대상지의 행정구역을 확인하지 못했어요.');
-    const code5 = String(reg.code).slice(0, 5),
-      d1 = reg.region_1depth_name || '',
-      d2 = reg.region_2depth_name || '',
-      d3 = reg.region_3depth_name || '';
+    const { reg, code5, d1, d2, d3 } = await reportRegion('오피스텔 기초자료');
     const cut1 = ymdAgo(12),
       cut2 = ymdAgo(24),
       tok = ++S.token;
@@ -81,7 +72,7 @@ async function makeOffiReport(detail) {
     pres.layout = 'LAYOUT_WIDE';
     pres.title = detail ? '오피스텔 시장조사 상세자료' : '오피스텔 시장조사 기초자료';
     const K0 = reportKit(pres, '국토교통부 실거래가 공개시스템, 건축물대장, 청약홈');
-    const { F, FH, NAVY, INK, MUTE, LINE, BG, ACC, GOLD, GOLDBG, ZEBRA, WARN, LX, LW, today, n, mean, TH, cell, tbl, page, kpi, chartBase } = K0;
+    const { F, NAVY, INK, MUTE, GOLDBG, WARN, LX, LW, today, n, TH, cell, tbl, page, kpi } = K0;
     const ppy = t => t[3] / (t[1] / PY),
       radTxt = radiusTxt(radUsed),
       radAsk = radiusTxt(S.rad),
@@ -298,21 +289,7 @@ async function makeOffiReport(detail) {
         }
         cr = compRatio(cmp, true);
       } catch (e) {}
-      const ym = saleMoveYm(r0);
-      saleRows.push([
-        cell(String.fromCharCode(65 + saleRows.length), { bold: true, color: 'E8710A' }),
-        cell(r0.RCRIT_PBLANC_DE || '-'),
-        cell(r0.HOUSE_NM || '', { align: 'left', bold: true }),
-        cell(typeOf(r0) || '-'),
-        cell(saleAddr(r0), { align: 'left' }),
-        cell((x.approx ? '~' : '') + distTxt(x.d)),
-        cell(n(+r0.TOT_SUPLY_HSHLDCO)),
-        cell(r0.MVN_PREARNGE_YM || '-'),
-        moveCell(K0, ym, ymNow),
-        cell(top),
-        cell(pp, { bold: true, color: NAVY }),
-        cell(cr),
-      ]);
+      saleRows.push(saleCells(K0, saleRows.length, x, ymNow, top, pp, cr, [cell(typeOf(r0) || '-')]));
     }
     sl = page(`반경 ${saleFar ? '밖 ' : saleRTxt + ' 내 '}최근 2년 오피스텔·도시형·생활숙박 분양 ${sales.length}건`, 'NEW SUPPLY');
     sl.addText(
@@ -392,7 +369,6 @@ async function makeOffiReport(detail) {
   } catch (e) {
     status('오피스텔 ' + (detail ? '상세' : '기초') + '자료 PPT를 만들지 못했어요: ' + (e.message || e.msg || e), true);
   }
-  btn.disabled = false;
-  if (btn2) btn2.disabled = false;
+  reportBtns(true);
   recomputeOffi();
 }

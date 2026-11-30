@@ -49,7 +49,7 @@ const LCD = { land: new Map(), nrg: new Map() }, // 필지 키(시군구코드|�
   LCDONG = new Map(), // 법정동 중심 좌표 캐시 (시군구코드|읍면동)
   LCDONE = new Set(),
   LCPEND = new Map();
-const LC = { list: [], sum: new Map(), sel: null, ov: [], loading: false, opt: { land: 'excl', nrg: 'col' }, zone: '', tz: '', zoneOpen: false, vw: null };
+const LC = { list: [], zt: [], sum: new Map(), sel: null, ov: [], loading: false, opt: { land: 'excl', nrg: 'col' }, zone: '', tz: '', zoneOpen: false, vw: null };
 // 용도지역 필터 값: '' 전체 / '주거' 등 대분류(포함 여부) / 'z:제2종일반주거' 세부(일치) / 'tz' 대상지와 같은 용도지역
 const LC_ZONES = [['', '전체 용도지역'], ['주거', '주거지역'], ['상업', '상업지역'], ['공업', '공업지역'], ['녹지', '녹지지역'], ['관리', '관리지역'], ['농림', '농림지역'], ['자연환경', '자연환경보전지역']];
 const zn = z => String(z || '').replace(/\s+/g, '').replace(/지역$/, ''); // '제2종일반주거지역' → '제2종일반주거'
@@ -171,29 +171,27 @@ function lcRatio(t, g) {
   const a = S.asset === 'land' ? t.area : t.pArea;
   return a > 0 ? (t.amt * 10000) / a / g.jiga.v : null;
 }
-function lcSum(g) {
-  const arr = g.trades.filter(t => lcPass(t, cutoff()) && lcUnit(t) != null);
+function lcSum(g, cut = cutoff()) {
+  const arr = g.trades.filter(t => lcPass(t, cut) && lcUnit(t) != null);
   if (!arr.length) return null;
   const u = arr.map(lcUnit);
-  return { n: arr.length, med: med(u), amt: med(arr.map(t => t.amt)), latest: Math.max(...arr.map(t => t.ymd)), arr };
+  return { n: arr.length, med: med(u), amt: med(arr.map(t => t.amt)), latest: Math.max(...arr.map(t => t.ymd)), arr, u };
+}
+// 용도지역 필터만 빼고 조건에 맞는 반경 안 거래 (용도지역 선택지·용도지역별 요약에 같이 쓴다)
+function lcZoneTrades(cut = cutoff()) {
+  return LC.list.flatMap(it => it.g.trades.filter(t => lcPass(t, cut, true) && lcUnit(t) != null));
 }
 
 // 위치: 지번이 온전한 필지는 '시도 시군구 읍면동 지번'을 좌표로 바꿔 정확한 위치에 찍는다.
 // 지번이 가려진 거래 묶음은 동 중심에 찍는다 (동 중심이 반경 안일 때만 포함).
 const lcBase = g => OREGN.get(g.code) || ((OSIDO[g.code.slice(0, 2)] || '') + ' ' + g.sgg).trim();
 async function locateLC(kind, codes, tok) {
-  const all = new Set();
-  for (const c of codes) {
-    all.add(c);
-    (LEGACY[c] || []).forEach(x => all.add(x));
-  }
+  const all = withLegacy(codes);
   const cut = cutoff(),
-    gs = [...LCD[kind].values()].filter(g => all.has(g.code) && g.trades.some(t => t.ymd >= cut)),
-    umds = new Map();
-  for (const g of gs) {
-    const k = g.code + '|' + g.umd;
-    (umds.get(k) || umds.set(k, []).get(k)).push(g);
-  }
+    umds = groupBy(
+      [...LCD[kind].values()].filter(g => all.has(g.code) && g.trades.some(t => t.ymd >= cut)),
+      g => g.code + '|' + g.umd,
+    );
   // 1) 동 중심 — 반경에서 3km 넘게 떨어진 동은 필지 위치를 찾지 않는다 (동 위치를 못 찾으면 버리지 않고 포함)
   const near = [];
   await pool([...umds.keys()], 4, async k => {
@@ -233,6 +231,7 @@ async function refreshLC(fit) {
   const tok = ++S.token,
     kind = S.asset;
   LC.list = [];
+  LC.zt = [];
   LC.sum = new Map();
   LC.sel = null;
   $('#detail').hidden = true;
@@ -266,25 +265,9 @@ async function refreshLC(fit) {
   if (tok !== S.token) return;
   LC.loading = false;
   LC.list = out;
-  {
-    const v = LC.vw || {},
-      m = [];
-    if (VWERR.msg) m.push(VWERR.msg + ' — 지번 추정 없이 표시해요.');
-    else {
-      if (v.est || v.cand) m.push(`가려진 거래 중 ${v.est}건은 필지로 추정했고 ${v.cand}건은 후보가 여러 개라 동 묶음에 남겼어요${v.ned ? ` (공부상 면적 대조 ${v.ned}건)` : ''}.`);
-      if (NEDERR.msg) m.push(NEDERR.msg + ` — 남은 거래는 지적도 면적으로만 추정했어요 (그 전까지 ${NEDST.one}건을 1필지로 좁힘).`);
-      else if (S.asset === 'land' && NEDKEY)
-        m.push(
-          NEDST.try
-            ? `공부상 면적 대조: 후보가 있는 거래 ${NEDST.try}건 중 ${NEDST.one}건을 1필지로 좁힘 (이번에 새로 받은 필지 ${NEDST.got}개, 면적 확인 ${NEDST.ok}개${NEDST.fail ? `, 응답 실패 ${NEDST.fail}개 — 같은 위치를 다시 조회하면 이어서 받아요` : ''}).`
-            : '공부상 면적 대조: 대조할 후보가 없었어요 (가려진 지번 거래의 지목·면적에 맞는 필지가 없거나 지분거래).',
-        );
-      if (v.fail || v.jfail)
-        m.push(`브이월드 응답이 늦어 ${v.fail ? `가려진 거래 ${v.fail}건의 지번 추정` : ''}${v.fail && v.jfail ? '과 ' : ''}${v.jfail ? `${v.jfail}곳의 공시지가` : ''}을(를) 못 했어요. 목록 위 「브이월드 다시 시도」로 이어 받을 수 있어요(받은 부분은 저장돼 바로 나와요).`);
-    }
-    if (miss) m.push(`주소로 위치를 찾지 못한 ${miss}곳은 제외했어요.`);
-    status(m.join(' '), !!VWERR.msg);
-  }
+  const m = vwStatusLines(LC.vw || {});
+  if (miss) m.push(`주소로 위치를 찾지 못한 ${miss}곳은 제외했어요.`);
+  status(m.join(' '), !!VWERR.msg);
   recomputeLC();
   if (fit && circle) map.setBounds(circle.getBounds());
 }
@@ -306,10 +289,8 @@ function lcTargetZone(tok) {
 function lcZoneOptions() {
   const sel = document.getElementById('lczone');
   if (!sel) return;
-  const cut = cutoff(),
-    cnt = new Map();
-  for (const it of LC.list) for (const t of it.g.trades) if (lcPass(t, cut, true)) cnt.set(zn(t.zone), (cnt.get(zn(t.zone)) || 0) + 1);
-  const det = [...cnt].filter(([z]) => z).sort((a, b) => b[1] - a[1]);
+  const cnt = new Map(lcZoneGroups(LC.zt).map(([z, v]) => [z, v.length]));
+  const det = [...cnt].filter(([z]) => z);
   if (LC.zone.startsWith('z:') && !cnt.has(LC.zone.slice(2))) det.push([LC.zone.slice(2), 0]);
   let h = '<option value="">전체 용도지역</option>';
   if (LC.tz) h += `<option value="tz">대상지와 같은 용도지역 (${esc(znLab(zn(LC.tz)))})</option>`;
@@ -320,29 +301,26 @@ function lcZoneOptions() {
   sel.value = LC.zone;
 }
 // 용도지역별 요약 (용도지역 필터만 빼고 나머지 조건 적용): [[세부 용도지역, 거래 배열], ...] 건수 순
-function lcZoneGroups(trades) {
-  const by = new Map();
-  for (const t of trades) {
-    const k = zn(t.zone);
-    (by.get(k) || by.set(k, []).get(k)).push(t);
-  }
-  return [...by].sort((a, b) => b[1].length - a[1].length);
-}
+const lcZoneGroups = trades => [...groupBy(trades, t => zn(t.zone))].sort((a, b) => b[1].length - a[1].length);
+// 평당가 요약 표 (중위·최고·최저, 만원)
+const lcUnitCells = u => `<td>${nf(med(u))}만</td><td>${nf(Math.max(...u))}만</td><td>${nf(Math.min(...u))}만</td>`;
 function lcZoneTable(groups, click) {
   return (
     `<table><tr><th>용도지역</th><th>건수</th><th>중위 평당가</th><th>최고</th><th>최저</th></tr>` +
     groups
       .map(([z, v]) => {
         const u = v.map(lcUnit);
-        return `<tr${click && z ? ` class="zrow" data-z="${esc(z)}" style="cursor:pointer" title="이 용도지역만 보기"` : ''}><td>${esc(znLab(z))}${LC.tz && z && z === zn(LC.tz) ? ' <small>(대상지)</small>' : ''}</td><td>${v.length}</td><td>${Math.round(med(u)).toLocaleString('ko-KR')}만</td><td>${Math.round(Math.max(...u)).toLocaleString('ko-KR')}만</td><td>${Math.round(Math.min(...u)).toLocaleString('ko-KR')}만</td></tr>`;
+        return `<tr${click && z ? ` class="zrow" data-z="${esc(z)}" style="cursor:pointer" title="이 용도지역만 보기"` : ''}><td>${esc(znLab(z))}${LC.tz && z && z === zn(LC.tz) ? ' <small>(대상지)</small>' : ''}</td><td>${v.length}</td>${lcUnitCells(u)}</tr>`;
       })
       .join('') +
     '</table>'
   );
 }
 function recomputeLC() {
+  const cut = cutoff();
+  LC.zt = lcZoneTrades(cut);
   lcZoneOptions();
-  LC.sum = new Map(LC.list.map(i => [i.g.key, lcSum(i.g)]));
+  LC.sum = new Map(LC.list.map(i => [i.g.key, lcSum(i.g, cut)]));
   const v = i => LC.sum.get(i.g.key);
   if (S.sort === 'price') LC.list.sort((a, b) => (v(b) || { med: -1 }).med - (v(a) || { med: -1 }).med);
   else if (S.sort === 'cnt') LC.list.sort((a, b) => (v(b) || { n: -1 }).n - (v(a) || { n: -1 }).n);
@@ -403,11 +381,10 @@ function renderLCList() {
   let h = `<div class="lh"><b>${esc(S.center.label || '선택한 위치')}</b> 반경 ${S.rad >= 1000 ? S.rad / 1000 + 'km' : S.rad + 'm'} · ${n}곳<br><small>${esc(lcFilterTxt())}</small>${n ? '<button id="lcxl" class="pri" style="float:right;margin-top:-30px;padding:5px 10px;font-size:12px">엑셀 내려받기</button>' : ''}</div>`;
   const v = LC.vw || {};
   if (!LC.loading && !VWERR.msg && (v.fail || v.jfail))
-    h += `<div class="note" style="margin:8px 14px">브이월드 응답이 늦어 ${v.fail ? `가려진 거래 ${v.fail}건의 지번 추정` : ''}${v.fail && v.jfail ? '·' : ''}${v.jfail ? `${v.jfail}곳의 공시지가` : ''}을(를) 못 했어요. <button id="vwretry">브이월드 다시 시도</button></div>`;
+    h += `<div class="note" style="margin:8px 14px">${vwFailTxt(v)} <button id="vwretry">브이월드 다시 시도</button></div>`;
   if (LC.tz) h += `<div class="note" style="margin:8px 14px">대상지 용도지역: <b>${esc(znLab(zn(LC.tz)))}</b> <small>(브이월드 용도지역 도면 기준)</small></div>`;
   if (!LC.loading && LC.list.length) {
-    const cut = cutoff(),
-      zt = LC.list.flatMap(it => it.g.trades.filter(t => lcPass(t, cut, true) && lcUnit(t) != null));
+    const zt = LC.zt || [];
     if (zt.length) {
       const zg = lcZoneGroups(zt);
       h += `<details class="zsum" style="margin:8px 14px"${LC.zoneOpen ? ' open' : ''}><summary style="cursor:pointer"><b>용도지역별 평당가</b> <small>(${zg.length}개 용도지역 · ${zt.length}건 · 줄을 누르면 그 용도지역만 봐요)</small></summary>${lcZoneTable(zg, true)}</details>`;
@@ -468,7 +445,7 @@ function barSvg(rows) {
       w = bw * 0.6;
     if (r.v != null) {
       const h = (ih * r.v) / mx;
-      s += `<rect x="${x}" y="${pt + ih - h}" width="${w}" height="${h}" rx="2" fill="var(--accent)"><title>${r.lab} 중위 ${Math.round(r.v).toLocaleString('ko-KR')}만원/평 (${r.n}건)</title></rect><text x="${x + w / 2}" y="${pt + ih - h - 3}" font-size="9.5" text-anchor="middle" fill="var(--ink)">${r.n}건</text>`;
+      s += `<rect x="${x}" y="${pt + ih - h}" width="${w}" height="${h}" rx="2" fill="var(--accent)"><title>${r.lab} 중위 ${nf(r.v)}만원/평 (${r.n}건)</title></rect><text x="${x + w / 2}" y="${pt + ih - h - 3}" font-size="9.5" text-anchor="middle" fill="var(--ink)">${r.n}건</text>`;
     }
     s += `<text x="${x + w / 2}" y="${H - 5}" font-size="10" text-anchor="middle" fill="var(--mute)">${r.lab}</text>`;
   });
@@ -484,12 +461,12 @@ function renderLCDetail() {
   el.hidden = false;
   const land = S.asset === 'land',
     s = lcSum(g),
-    allN = g.trades.filter(t => t.ymd >= cutoff()).length;
-  let h = `<button class="x" id="dx">닫기</button><h2>${esc(lcName(g))}</h2><div class="ad">${esc(g.sgg)} · ${esc(lcKind().name)} · <b>대상지에서 ${g.masked ? '동 중심까지 ' : ''}${(LC.list.find(i => i.g === g) ? lcDist(LC.list.find(i => i.g === g).d) : '-')}</b><br>${esc(lcFilterTxt())}<br>${g.masked ? '지번이 가려진 거래를 동 단위로 묶은 값 · ' : ''}최근 ${yrsTxt()} 전체 거래 ${allN}건 중 조건에 맞는 거래 ${s ? s.n : 0}건</div>`;
+    allN = g.trades.filter(t => t.ymd >= cutoff()).length,
+    it = LC.list.find(i => i.g === g);
+  let h = `<button class="x" id="dx">닫기</button><h2>${esc(lcName(g))}</h2><div class="ad">${esc(g.sgg)} · ${esc(lcKind().name)} · <b>대상지에서 ${g.masked ? '동 중심까지 ' : ''}${it ? lcDist(it.d) : '-'}</b><br>${esc(lcFilterTxt())}<br>${g.masked ? '지번이 가려진 거래를 동 단위로 묶은 값 · ' : ''}최근 ${yrsTxt()} 전체 거래 ${allN}건 중 조건에 맞는 거래 ${s ? s.n : 0}건</div>`;
   if (!s) h += '<div class="note">조건에 맞는 거래가 없어요. 위쪽 지목·용도·유형 필터나 기간을 바꿔 보세요.</div>';
   else {
-    const u = s.arr.map(lcUnit);
-    h += `<div class="kv"><div><small>중위 평당가</small><b>${Math.round(s.med).toLocaleString('ko-KR')}만</b></div><div><small>최고</small><b>${Math.round(Math.max(...u)).toLocaleString('ko-KR')}만</b></div><div><small>최저</small><b>${Math.round(Math.min(...u)).toLocaleString('ko-KR')}만</b></div></div>`;
+    h += `<div class="kv"><div><small>중위 평당가</small><b>${nf(s.med)}만</b></div><div><small>최고</small><b>${nf(Math.max(...s.u))}만</b></div><div><small>최저</small><b>${nf(Math.min(...s.u))}만</b></div></div>`;
     const y1 = S.asOf.getFullYear(),
       years = [];
     for (let y = y1 - Math.ceil(S.months / 12); y <= y1; y++) {
@@ -499,20 +476,19 @@ function renderLCDetail() {
     }
     if (g.jiga) {
       const rs = s.arr.map(t => lcRatio(t, g)).filter(x => x != null);
-      h += `<div class="note" style="margin:8px 0">개별공시지가(${g.jiga.y || '-'}년) <b>${g.jiga.v.toLocaleString('ko-KR')}원/㎡</b> (평당 ${Math.round((g.jiga.v * PY) / 1e4).toLocaleString('ko-KR')}만원)${rs.length ? ` · 거래 단가 ÷ 공시지가 중위 <b>${med(rs).toFixed(1)}배</b>${land ? '' : ' (건물가 포함)'}` : ''}</div>`;
+      h += `<div class="note" style="margin:8px 0">개별공시지가(${g.jiga.y || '-'}년) <b>${g.jiga.v.toLocaleString('ko-KR')}원/㎡</b> (평당 ${nf((g.jiga.v * PY) / 1e4)}만원)${rs.length ? ` · 거래 단가 ÷ 공시지가 중위 <b>${med(rs).toFixed(1)}배</b>${land ? '' : ' (건물가 포함)'}` : ''}</div>`;
     }
     const ch = barSvg(years);
     if (ch) h += `<div class="sec">연도별 중위 평당가 (만원)</div>${ch}`;
     // 지목·용도별 요약
-    const by = new Map();
-    for (const t of s.arr) (by.get(t.kind || '미상') || by.set(t.kind || '미상', []).get(t.kind || '미상')).push(t);
+    const by = groupBy(s.arr, t => t.kind || '미상');
     h +=
       `<div class="sec">${land ? '지목' : '건물주용도'}별</div><table><tr><th>${land ? '지목' : '용도'}</th><th>건수</th><th>중위 평당가</th><th>중위 거래가</th></tr>` +
       [...by]
         .sort((a, b) => b[1].length - a[1].length)
         .map(
           ([k, v]) =>
-            `<tr><td>${esc(k)}</td><td>${v.length}</td><td>${Math.round(med(v.map(lcUnit))).toLocaleString('ko-KR')}만</td><td>${eokFull(med(v.map(t => t.amt)))}</td></tr>`,
+            `<tr><td>${esc(k)}</td><td>${v.length}</td><td>${nf(med(v.map(lcUnit)))}만</td><td>${eokFull(med(v.map(t => t.amt)))}</td></tr>`,
         )
         .join('') +
       '</table>';
@@ -529,8 +505,8 @@ function renderLCDetail() {
         .slice(0, 30)
         .map(t =>
           land
-            ? `<tr><td>${ds(t.ymd)}</td><td>${esc(t.jibun)}${t.est ? `<br><small>추정${t.ned ? '(공부면적)' : ''}</small>` : t.cand ? `<br><small>후보 ${t.cand}필지${t.ned ? '(공부면적)' : ''}<br>${esc(t.candTxt)}</small>` : ''}</td><td>${esc(t.kind)}</td><td>${esc(t.zone)}</td><td>${Math.round(t.area).toLocaleString('ko-KR')}㎡<br><small>${(t.area / PY).toFixed(0)}평${t.share ? ' · 지분' : ''}</small></td><td><b>${eokFull(t.amt)}</b></td><td>${Math.round(lcUnit(t)).toLocaleString('ko-KR')}만</td>${g.jiga ? `<td>${(lcRatio(t, g) || 0).toFixed(1)}배</td>` : ''}</tr>`
-            : `<tr><td>${ds(t.ymd)}</td><td>${esc(t.jibun)}${t.est ? '<br><small>추정</small>' : t.cand ? `<br><small title="${esc(t.candTxt)}">후보 ${t.cand}필지</small>` : ''}</td><td>${esc(t.kind)}<br><small>${esc(t.zone)}${t.by ? ' · ' + t.by + '년' : ''}</small></td><td>${Math.round(t.bArea).toLocaleString('ko-KR')} / ${t.pArea ? Math.round(t.pArea).toLocaleString('ko-KR') : '-'}㎡</td><td>${t.floor || '-'}</td><td><b>${eokFull(t.amt)}</b></td><td>${Math.round(lcUnit(t)).toLocaleString('ko-KR')}만</td></tr>`,
+            ? `<tr><td>${ds(t.ymd)}</td><td>${esc(t.jibun)}${t.est ? `<br><small>추정${t.ned ? '(공부면적)' : ''}</small>` : t.cand ? `<br><small>후보 ${t.cand}필지${t.ned ? '(공부면적)' : ''}<br>${esc(t.candTxt)}</small>` : ''}</td><td>${esc(t.kind)}</td><td>${esc(t.zone)}</td><td>${nf(t.area)}㎡<br><small>${(t.area / PY).toFixed(0)}평${t.share ? ' · 지분' : ''}</small></td><td><b>${eokFull(t.amt)}</b></td><td>${nf(lcUnit(t))}만</td>${g.jiga ? `<td>${(lcRatio(t, g) || 0).toFixed(1)}배</td>` : ''}</tr>`
+            : `<tr><td>${ds(t.ymd)}</td><td>${esc(t.jibun)}${t.est ? '<br><small>추정</small>' : t.cand ? `<br><small title="${esc(t.candTxt)}">후보 ${t.cand}필지</small>` : ''}</td><td>${esc(t.kind)}<br><small>${esc(t.zone)}${t.by ? ' · ' + t.by + '년' : ''}</small></td><td>${nf(t.bArea)} / ${t.pArea ? nf(t.pArea) : '-'}㎡</td><td>${t.floor || '-'}</td><td><b>${eokFull(t.amt)}</b></td><td>${nf(lcUnit(t))}만</td></tr>`,
         )
         .join('') +
       '</table></div>';

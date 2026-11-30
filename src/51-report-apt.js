@@ -2,18 +2,9 @@
 async function makeReport(detail) {
   if (!S.center) return status('먼저 주소를 검색해 대상지를 정해 주세요.', true);
   if (!KEY) return status('국토부 인증키를 입력한 뒤 눌러 주세요.', true);
-  const btn = $('#rpt'),
-    btn2 = $('#rpt2');
-  btn.disabled = true;
-  if (btn2) btn2.disabled = true;
+  reportBtns(false);
   try {
-    status('기초자료 준비 중… 대상지 확인');
-    const reg = await centerRegion();
-    if (!reg || !reg.code) throw new Error('대상지의 행정구역을 확인하지 못했어요.');
-    const code5 = String(reg.code).slice(0, 5),
-      d1 = reg.region_1depth_name || '',
-      d2 = reg.region_2depth_name || '',
-      d3 = reg.region_3depth_name || '';
+    const { reg, code5, d1, d2, d3 } = await reportRegion('기초자료');
     const Y = S.asOf.getFullYear(),
       cut1 = ymdAgo(12),
       cut2 = ymdAgo(24),
@@ -45,8 +36,7 @@ async function makeReport(detail) {
     // 반경을 넓혀 가며 준공 5년 이내 단지가 3개 이상 잡히는 첫 반경을 쓴다 (최대 3km)
     let radUsed = steps[0],
       cand = [],
-      t5 = [],
-      t10 = [];
+      t5 = [];
     for (const R of steps) {
       cand = near.filter(i => i.d <= R).map(i => C[i.id]);
       radUsed = R;
@@ -57,11 +47,11 @@ async function makeReport(detail) {
       await fetchInfo(cand.filter(c => !BY.get(c.id) && BLD[bkey(c)] === undefined).slice(0, 60), '단지 준공연도 확인');
       const rr = cand.map(mk);
       t5 = rr.filter(r => r.year && Y - r.year <= 5);
-      t10 = rr.filter(r => r.year && Y - r.year <= 10);
       if (t5.length >= 3) break;
     }
     const codes = new Set(cand.map(c => c.code));
     codes.add(code5);
+    const allCodes = withLegacy(codes); // 옛 시군구 코드 포함
     X.err = [];
     await ensureSilv(codes, 24);
     const rows = cand.map(mk),
@@ -71,7 +61,7 @@ async function makeReport(detail) {
       ym1 = String(cut1).slice(0, 6),
       unmG = new Map();
     for (const u of UNM) {
-      if (u.ym < ym1 || (!codes.has(u.f) && ![...codes].some(c => (LEGACY[c] || []).includes(u.f)))) continue;
+      if (u.ym < ym1 || !allCodes.has(u.f)) continue;
       if (!umdSet.has(String(u.umd).split(' ').pop())) continue;
       const k = u.name + ' ' + u.jibun;
       unmG.set(k, (unmG.get(k) || 0) + 1);
@@ -117,7 +107,7 @@ async function makeReport(detail) {
     pres.layout = 'LAYOUT_WIDE';
     pres.title = detail ? '공동주택 시장조사 상세자료' : '공동주택 시장조사 기초자료'; // 13.33 x 7.5 in
     const K0 = reportKit(pres, '국토교통부 실거래가 공개시스템, K-apt, 청약홈');
-    const { F, FH, NAVY, INK, MUTE, LINE, BG, ACC, GOLD, GOLDBG, ZEBRA, WARN, LX, LW, today, n, mean, TH, cell, tbl, page, kpi, chartBase } = K0;
+    const { F, NAVY, INK, MUTE, GOLD, GOLDBG, WARN, LX, LW, today, n, TH, cell, tbl, page, kpi, sub } = K0;
     const rOf = r => r.ratio || SUPPLY,
       ppy = (r, t) => t[3] / ((t[1] * rOf(r)) / PY),
       pyR = (r, a) => Math.round((a * rOf(r)) / PY);
@@ -376,7 +366,7 @@ async function makeReport(detail) {
     gus.set(code5, d2);
     await Promise.all(
       [...SILVG.values()]
-        .filter(g => codes.has(g.code) || [...codes].some(c => (LEGACY[c] || []).includes(g.code)))
+        .filter(g => allCodes.has(g.code))
         .map(async g => {
           const tr = g.trades.filter(t => t[0] >= cut2);
           if (!tr.length) return;
@@ -417,20 +407,7 @@ async function makeReport(detail) {
         }
         cr = compRatio(cmp, false);
       } catch (e) {}
-      const ym = saleMoveYm(r0);
-      saleRows.push([
-        cell(String.fromCharCode(65 + saleRows.length), { bold: true, color: 'E8710A' }),
-        cell(r0.RCRIT_PBLANC_DE || '-'),
-        cell(r0.HOUSE_NM || '', { align: 'left', bold: true }),
-        cell(saleAddr(r0), { align: 'left' }),
-        cell((x.approx ? '~' : '') + distTxt(x.d)),
-        cell(n(+r0.TOT_SUPLY_HSHLDCO)),
-        cell(r0.MVN_PREARNGE_YM || '-'),
-        moveCell(K0, ym, ymNow),
-        cell(top),
-        cell(pp, { bold: true, color: NAVY }),
-        cell(cr),
-      ]);
+      saleRows.push(saleCells(K0, saleRows.length, x, ymNow, top, pp, cr));
     }
     sl = page(
       `반경 ${saleFar ? '밖 ' : saleRTxt + ' 내 '}최근 2년 분양 ${sales.length}건${
@@ -548,7 +525,7 @@ async function makeReport(detail) {
       };
       const pool = [];
       for (const g of SILVG.values()) {
-        if (codes.has(g.code) || [...codes].some(c => (LEGACY[c] || []).includes(g.code)))
+        if (allCodes.has(g.code))
           pool.push({ name: g.name, umd: g.umd, tr: g.trades.filter(t => t[0] >= cut2) });
       }
       for (const r of rows) {
@@ -661,18 +638,7 @@ async function makeReport(detail) {
           pv.length ? `분양 ${prem.length}건 중 ${pv.length}건에서 전매 확인` : '전매 거래가 확인된 분양 단지 없음',
         );
       }
-      sl.addText(`분양가 대비 분양권 전매가 (분양 사례의 ${prem[0] && prem[0].ty ? '대표 주택형' : '주택형'} 최고 분양가 대비 · 만원)`, {
-        x: LX,
-        y: 2.75,
-        w: LW,
-        h: 0.26,
-        fontFace: F,
-        fontSize: 11,
-        bold: true,
-        color: INK,
-        margin: 0,
-        isTextBox: true,
-      });
+      sub(sl, `분양가 대비 분양권 전매가 (분양 사례의 ${prem[0] && prem[0].ty ? '대표 주택형' : '주택형'} 최고 분양가 대비 · 만원)`, LX, 2.75, LW);
       if (prem.length) {
         const rr = prem.map((z, i) => [
           cell(String.fromCharCode(65 + i), { bold: true, color: 'E8710A' }),
@@ -825,23 +791,12 @@ async function makeReport(detail) {
       ];
       let yy = 1.4;
       if (P84) {
-        sl.addText('84㎡ (국민평형)', {
-          x: LX,
-          y: yy,
-          w: LW,
-          h: 0.26,
-          fontFace: F,
-          fontSize: 11,
-          bold: true,
-          color: INK,
-          margin: 0,
-          isTextBox: true,
-        });
+        sub(sl, '84㎡ (국민평형)', LX, yy, LW);
         tbl(sl, mk(P84, B84, '84㎡'), LX, yy + 0.3, LW, [1.1, 1.4, 1.9, 7.78], 10, 0.34);
         yy += 2.0;
       }
       if (P59) {
-        sl.addText('59㎡ (참고)', { x: LX, y: yy, w: LW, h: 0.26, fontFace: F, fontSize: 11, bold: true, color: INK, margin: 0, isTextBox: true });
+        sub(sl, '59㎡ (참고)', LX, yy, LW);
         tbl(sl, mk(P59, B59, '59㎡'), LX, yy + 0.3, LW, [1.1, 1.4, 1.9, 7.78], 10, 0.34);
         yy += 2.0;
       }
@@ -900,7 +855,6 @@ async function makeReport(detail) {
   } catch (e) {
     status((detail ? '상세' : '기초') + '자료 PPT를 만들지 못했어요: ' + (e.message || e.msg || e), true);
   }
-  btn.disabled = false;
-  if (btn2) btn2.disabled = false;
+  reportBtns(true);
   recompute();
 }

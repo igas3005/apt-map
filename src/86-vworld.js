@@ -1,15 +1,7 @@
 // 토지: 지번이 가려진 거래를 브이월드 연속지적도의 필지 면적·지목과 대조해 지번을 추정한다.
 // 같은 동에서 지목이 같고 면적이 맞는 필지가 딱 하나면 그 필지로 보고 지도에 찍고(추정), 여러 개면 후보 개수만 표시한다.
-let VWKEY = '';
-try {
-  VWKEY = localStorage.getItem('vworld_key') || '';
-} catch (e) {}
-if (!VWKEY) VWKEY = DEFKEY.vworld || '';
-let NEDKEY = ''; // 국가중점(NED) API 키 — 후보 필지의 공부상 면적·용도지역 조회용 (2D데이터 키와 별도 발급)
-try {
-  NEDKEY = localStorage.getItem('vworld_ned_key') || '';
-} catch (e) {}
-if (!NEDKEY) NEDKEY = DEFKEY.ned || '';
+let VWKEY = loadKey('vworld_key', 'vworld'),
+  NEDKEY = loadKey('vworld_ned_key', 'ned'); // 국가중점(NED) 키 — 후보 필지의 공부상 면적·용도지역 조회용
 let VWN = 0;
 const VWERR = { msg: '' },
   VWCODE = new Map(), // 동 키 -> 법정동코드 10자리
@@ -25,79 +17,9 @@ const vwJm = k => {
   for (const n in VW_JM) if (k.startsWith(n)) return VW_JM[n];
   return '';
 };
-function renderVwKey() {
-  vwKeyBox();
-  nedKeyBox();
-}
-function nedKeyBox() {
-  setTimeout(keyFoldSum);
-  let el = document.getElementById('nedbox');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'nedbox';
-    el.className = 'keybox';
-    $('#vwbox').after(el);
-  }
-  if (NEDKEY) {
-    el.innerHTML = '<span>브이월드 국가중점 키 ' + (NEDKEY === DEFKEY.ned ? '사이트 기본 키 사용 중' : '저장됨') + ' (공부상 면적 대조용)</span> <button id="nedchg">변경</button>';
-    $('#nedchg').onclick = () => {
-      NEDKEY = '';
-      try {
-        localStorage.removeItem('vworld_ned_key');
-      } catch (e) {}
-      nedKeyBox();
-    };
-    return;
-  }
-  el.innerHTML =
-    '<input id="nedin" type="password" autocomplete="off" placeholder="브이월드 국가중점 API 키 (선택 · 후보 필지 공부상 면적 대조)"><button id="nedsave" class="pri">저장</button>';
-  $('#nedsave').onclick = () => {
-    const v = $('#nedin').value.trim();
-    if (!v) return;
-    NEDKEY = v;
-    NEDERR.msg = '';
-    try {
-      localStorage.setItem('vworld_ned_key', v);
-    } catch (e) {}
-    nedKeyBox();
-    if (isLC() && S.center) refresh(false);
-  };
-}
-function vwKeyBox() {
-  setTimeout(keyFoldSum);
-  let el = document.getElementById('vwbox');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'vwbox';
-    el.className = 'keybox';
-    $('#keybox').after(el);
-  }
-  if (VWKEY) {
-    el.innerHTML = '<span>브이월드 인증키 ' + (VWKEY === DEFKEY.vworld ? '사이트 기본 키 사용 중' : '저장됨') + ' (토지 지번 추정용)</span> <button id="vwchg">변경</button>';
-    $('#vwchg').onclick = () => {
-      VWKEY = '';
-      try {
-        localStorage.removeItem('vworld_key');
-      } catch (e) {}
-      vwKeyBox();
-    };
-    return;
-  }
-  el.innerHTML =
-    '<input id="vwin" type="password" autocomplete="off" placeholder="브이월드 인증키 (선택 · 토지 가려진 지번 추정용)"><button id="vwsave" class="pri">저장</button><small>키는 이 브라우저에만 저장돼요. 발급 때 등록한 도메인과 이 사이트 주소가 같아야 해요.</small>';
-  $('#vwsave').onclick = () => {
-    const v = $('#vwin').value.trim();
-    if (!v) return;
-    VWKEY = v;
-    try {
-      localStorage.setItem('vworld_key', v);
-    } catch (e) {}
-    vwKeyBox();
-    if (isLC() && S.center) refresh(false);
-  };
-}
-// 응답이 늦거나 끊기면 ms 뒤 실패로 본다 (to: 시간 초과, net: 접속 실패 — 둘 다 다시 시도 대상)
-function vwJsonp(params, ms) {
+// ---- 공통 호출 도구 ----
+// JSONP: 응답이 늦거나 끊기면 ms 뒤 실패로 본다 (to: 시간 초과, net: 접속 실패 — 둘 다 다시 시도 대상)
+function jsonp(url, ms, label) {
   return new Promise((res, rej) => {
     const cb = 'vwcb' + ++VWN,
       s = document.createElement('script');
@@ -108,28 +30,54 @@ function vwJsonp(params, ms) {
     };
     const t = setTimeout(() => {
       done();
-      rej({ msg: '브이월드 응답 시간 초과', to: true });
-    }, ms || 25000);
+      rej({ msg: label + ' 응답 시간 초과', to: true });
+    }, ms);
     window[cb] = d => {
       done();
       res(d);
     };
     s.onerror = () => {
       done();
-      rej({ msg: '브이월드에 접속하지 못했어요 (인증키·도메인 등록 또는 네트워크 확인)', net: true });
+      rej({ msg: label + ' 접속 실패', net: true });
     };
-    s.src = 'https://api.vworld.kr/req/data?' + new URLSearchParams(Object.assign({ callback: cb }, params));
+    s.src = url + (url.includes('?') ? '&' : '?') + 'callback=' + cb;
     document.head.appendChild(s);
   });
 }
-// 키에 등록된 도메인 표기(도메인만 / https:// / http://)가 무엇인지 몰라서, 인증키 오류면 표기를 바꿔 다시 시도한다
+// fetch + JSON, ms 뒤 중단. 브라우저가 막으면(CORS) cors 표시
+async function fetchJson(url, ms, label) {
+  const ac = new AbortController(),
+    tm = setTimeout(() => ac.abort(), ms);
+  try {
+    return await (await fetch(url, { signal: ac.signal })).json();
+  } catch (e) {
+    throw e.name === 'AbortError' ? { msg: label + ' 응답 시간 초과', to: true } : { msg: label + '를 브라우저에서 부르지 못했어요 (CORS)', net: true, cors: true };
+  } finally {
+    clearTimeout(tm);
+  }
+}
+// 시간 초과·접속 실패면 waits[i]만큼 쉬었다가 다시 시도한다. fn(i)는 i번째 시도
+const RETRY_WAITS = [0, 1500, 4000];
+async function withRetry(fn, ok = e => e.to || e.net) {
+  let last;
+  for (let i = 0; i < RETRY_WAITS.length; i++) {
+    if (RETRY_WAITS[i]) await sleep(RETRY_WAITS[i]);
+    try {
+      return await fn(i);
+    } catch (e) {
+      last = e;
+      if (!ok(e)) throw e;
+    }
+  }
+  throw last;
+}
+// 키에 등록된 도메인 표기(도메인만 / https:// / http://)를 몰라서, 인증키 오류면 표기를 바꿔 다시 시도하고 통한 표기를 기억한다
+const domVariants = () => [location.hostname, 'https://' + location.hostname, 'http://' + location.hostname];
 let VWDOM = '';
 async function vwCall(params, ms) {
-  const h = location.hostname,
-    doms = VWDOM ? [VWDOM] : [h, 'https://' + h, 'http://' + h];
   let d;
-  for (const dom of doms) {
-    d = await vwJsonp(Object.assign({ domain: dom }, params), ms);
+  for (const dom of VWDOM ? [VWDOM] : domVariants()) {
+    d = await jsonp('https://api.vworld.kr/req/data?' + new URLSearchParams(Object.assign({ domain: dom }, params)), ms || 25000, '브이월드');
     const r = d && d.response;
     if (r && r.status === 'ERROR' && /인증키|도메인|key/i.test((r.error && (r.error.text || r.error.code)) || '')) continue;
     VWDOM = dom;
@@ -137,22 +85,8 @@ async function vwCall(params, ms) {
   }
   return d;
 }
-// 시간 초과·접속 실패는 기다리는 시간을 늘려 두 번 더 시도한다 (20초 → 35초 → 35초)
-const VW_TO = [20000, 35000, 35000],
-  VW_WAIT = [0, 1500, 4000];
-async function vwCallRetry(params) {
-  let last;
-  for (let i = 0; i < VW_TO.length; i++) {
-    if (VW_WAIT[i]) await sleep(VW_WAIT[i]);
-    try {
-      return await vwCall(params, VW_TO[i]);
-    } catch (e) {
-      last = e;
-      if (!e.to && !e.net) throw e;
-    }
-  }
-  throw last;
-}
+// 지적도 묶음 조회: 20초 → 35초 → 35초로 기다리며 최대 3번
+const vwCallRetry = params => withRetry(i => vwCall(params, i ? 35000 : 20000));
 // 폴리곤 면적(㎡) — 필지 하나는 작아서 위도 기준 평면 근사로 충분
 function vwArea(geom) {
   const rings = geom.type === 'MultiPolygon' ? geom.coordinates.map(p => p[0]) : geom.type === 'Polygon' ? [geom.coordinates[0]] : [];
@@ -261,8 +195,8 @@ let VWDOWN = 0;
 function vwReset() {
   VWERR.msg = '';
   NEDERR.msg = '';
-  Object.assign(NEDST, { try: 0, got: 0, ok: 0, one: 0, fail: 0, way: '' });
-  NEDBAD = 0;
+  Object.assign(NEDST, { try: 0, got: 0, ok: 0, one: 0, fail: 0 });
+  NED.bad = 0;
   VWDOWN = 0;
   VWBAD.clear();
 }
@@ -293,6 +227,14 @@ function vwGet(code10, bk) {
     );
   return VWPEND.get(id);
 }
+// 여러 필지 묶음의 법정동 코드를 동마다 한 번씩만 찾는다
+async function vwDongCodes(groups, tok) {
+  const one = new Map();
+  for (const g of groups) if (!one.has(g.code + '|' + g.umd)) one.set(g.code + '|' + g.umd, g);
+  await pool([...one.values()], 4, async g => {
+    if (tok === S.token) await vwDongCode(g);
+  });
+}
 function vwDongCode(g) {
   const k = g.code + '|' + g.umd;
   if (VWCODE.has(k)) return Promise.resolve(VWCODE.get(k));
@@ -319,16 +261,11 @@ async function vwEnrich(kind, groups, tok) {
   if (!VWKEY) return;
   const todo = groups.filter(g => !g.masked && g.jiga === undefined && (kind !== 'nrg' || g.est) && vwKeyOf(g.jibun));
   if (!todo.length) return;
-  await pool([...new Set(todo.map(g => g.code + '|' + g.umd))], 4, async k => {
-    if (tok === S.token) await vwDongCode(todo.find(g => g.code + '|' + g.umd === k));
-  });
-  const by = new Map();
-  for (const g of todo) {
-    const c = VWCODE.get(g.code + '|' + g.umd);
-    if (!c) continue;
-    const id = c + vwKeyOf(g.jibun);
-    (by.get(id) || by.set(id, []).get(id)).push(g);
-  }
+  await vwDongCodes(todo, tok);
+  const by = groupBy(
+    todo.filter(g => VWCODE.get(g.code + '|' + g.umd)),
+    g => VWCODE.get(g.code + '|' + g.umd) + vwKeyOf(g.jibun),
+  );
   let n = 0,
     fail = 0;
   await pool([...by.keys()], 3, async id => {
@@ -350,91 +287,50 @@ async function vwEnrich(kind, groups, tok) {
 // ---- 국가중점(NED) 토지특성: 후보 필지의 공부상 면적·용도지역·지목 ----
 // 지적도 경계로 계산한 면적은 공부 면적과 몇 % 차이가 나서 후보가 여러 개 남는다. 후보만 필지별로 공부 면적을 받아 거래면적과 정확히 맞춘다.
 const NEDERR = { msg: '' };
-let NEDWAY = ''; // 'fetch' | 'jsonp' — 처음 성공한 호출 방식을 기억
 const vwPnu = (code10, jb) => {
   const m = String(jb).match(/^(산)?(\d+)(?:-(\d+))?$/);
   return m ? code10 + (m[1] ? '2' : '1') + m[2].padStart(4, '0') + (m[3] || '0').padStart(4, '0') : '';
 };
-function nedJsonp(url, ms) {
-  return new Promise((res, rej) => {
-    const cb = 'nedcb' + ++VWN,
-      s = document.createElement('script');
-    const done = () => {
-      clearTimeout(t);
-      window[cb] = () => {};
-      s.remove();
-    };
-    const t = setTimeout(() => {
-      done();
-      rej({ msg: '국가중점 API 응답 시간 초과', to: true });
-    }, ms);
-    window[cb] = d => {
-      done();
-      res(d);
-    };
-    s.onerror = () => {
-      done();
-      rej({ msg: '국가중점 API 접속 실패', net: true });
-    };
-    s.src = url + '&callback=' + cb;
-    document.head.appendChild(s);
-  });
-}
-// 국가중점 키가 거부되면(INCORRECT_KEY) 2D데이터 키(국가중점 API를 같이 체크한 경우)와 도메인 표기 3가지를 차례로 시도하고, 처음 통한 조합을 기억한다
-let NEDOK = null;
+// 호출 상태: way 처음 통한 방식('fetch'|'jsonp'), ok 처음 통한 [키, 도메인], 동시 실행 수·연속 실패·마지막 호출 시각·대기열
+const NED = { way: '', ok: null, run: 0, bad: 0, last: 0, q: [] };
+const nedBox = d => (d && (d.landCharacteristicss || d.landCharacteristics)) || {};
+// 국가중점 키가 거부되면(INCORRECT_KEY) 2D데이터 키와 도메인 표기 3가지를 차례로 시도하고, 처음 통한 조합을 기억한다
 async function nedFetch(pnu) {
-  const h = location.hostname,
-    combos = NEDOK ? [NEDOK] : [...new Set([NEDKEY, VWKEY].filter(Boolean))].flatMap(k => [h, 'https://' + h, 'http://' + h].map(d => [k, d]));
+  const combos = NED.ok ? [NED.ok] : [...new Set([NEDKEY, VWKEY].filter(Boolean))].flatMap(k => domVariants().map(d => [k, d]));
   let last;
   for (const c of combos) {
     const d = await nedFetch1(pnu, c[0], c[1]);
-    const box = (d && (d.landCharacteristicss || d.landCharacteristics)) || {};
-    if (/KEY|DOMAIN/i.test(box.resultCode || '') && !NEDOK) {
+    if (!NED.ok && /KEY|DOMAIN/i.test(nedBox(d).resultCode || '')) {
       last = d;
       continue;
     }
-    NEDOK = c;
+    NED.ok = c;
     return d;
   }
   return last;
 }
+// fetch로 먼저 부르고, 브라우저가 막으면 JSONP로. 한 번 통한 방식은 일시 장애로 보고 그 방식으로만 다시 시도한다
 async function nedFetch1(pnu, key, domain) {
-  const url =
-    'https://api.vworld.kr/ned/data/getLandCharacteristics?' +
-    new URLSearchParams({ key, domain, pnu, format: 'json', numOfRows: '100', pageNo: '1' });
-  const ways = NEDWAY ? [NEDWAY] : ['fetch', 'jsonp'];
+  const url = 'https://api.vworld.kr/ned/data/getLandCharacteristics?' + new URLSearchParams({ key, domain, pnu, format: 'json', numOfRows: '100', pageNo: '1' });
   let last;
-  for (const w of ways) {
-    for (let i = 0; i < 3; i++) {
-      if (i) await sleep(i === 1 ? 1500 : 4000); // 끊겼으면 잠깐 쉬었다가 다시
-      try {
-        let d;
-        if (w === 'fetch') {
-          const ac = new AbortController(),
-            tm = setTimeout(() => ac.abort(), 15000 + i * 10000);
-          try {
-            const r = await fetch(url, { signal: ac.signal });
-            d = await r.json();
-          } catch (e) {
-            throw e.name === 'AbortError' ? { msg: '국가중점 API 응답 시간 초과', to: true } : { msg: '국가중점 API를 브라우저에서 부르지 못했어요 (CORS)', net: true, cors: true };
-          } finally {
-            clearTimeout(tm);
-          }
-        } else d = await nedJsonp(url, 15000 + i * 10000);
-        NEDWAY = w;
-        return d;
-      } catch (e) {
-        last = e;
-        if (e.cors && !NEDWAY) break; // 처음부터 막힌 방식 → 다음 방식 (한 번 통한 방식이면 일시 장애로 보고 다시 시도)
-        if (!e.to && !e.net) throw e;
-      }
+  for (const w of NED.way ? [NED.way] : ['fetch', 'jsonp']) {
+    try {
+      const d = await withRetry(
+        i => (w === 'fetch' ? fetchJson : jsonp)(url, 15000 + i * 10000, '국가중점 API'),
+        e => (e.to || e.net) && !(e.cors && !NED.way),
+      );
+      NED.way = w;
+      return d;
+    } catch (e) {
+      last = e;
+      if (!e.cors || NED.way) throw e;
     }
   }
   throw last;
 }
 // 응답에서 가장 최근 기준연도 행을 고른다: { ar 공부면적㎡, zone 용도지역, jm 지목 }
 function nedPick(d) {
-  const box = (d && (d.landCharacteristicss || d.landCharacteristics)) || {};
+  const box = nedBox(d);
   let f = box.field || [];
   if (!Array.isArray(f)) f = [f];
   if (!f.length) {
@@ -448,37 +344,40 @@ function nedPick(d) {
   const r = f[0];
   return { ar: parseFloat(r.lndpclAr) || 0, zone: String(r.prposArea1Nm || '').trim(), jm: String(r.lndcgrCodeNm || '').trim() };
 }
+// 필지 하나의 공부상 정보. 30일 저장 + 이번 방문 동안 메모리 보관(여러 거래가 같은 후보 필지를 동시에 물어도 한 번만 부른다). 실패하면 메모리에서 지워 다음에 다시 부른다
+const NEDMEM = new Map();
 function nedLand(pnu) {
-  return cachedMonth('ned1', pnu, '200001', async () => {
-    const r = nedPick(await nedFetch(pnu));
-    NEDST.got++;
-    if (r && Math.abs(r.ar) > 0) NEDST.ok++;
-    return r;
-  });
+  if (!NEDMEM.has(pnu)) {
+    const p = cachedMonth('ned1', pnu, '200001', async () => {
+      const r = nedPick(await nedSlot(() => nedFetch(pnu)));
+      NEDST.got++;
+      if (r && r.ar > 0) NEDST.ok++;
+      return r;
+    });
+    p.catch(() => NEDMEM.delete(pnu));
+    NEDMEM.set(pnu, p);
+  }
+  return NEDMEM.get(pnu);
 }
-// 후보 필지들 중 공부 면적이 거래면적과 같고(±0.1㎡) 용도지역도 같은 필지만 남긴다. 조회를 못 하면 null(원래 후보 유지)
-// 이번 조회의 공부상 면적 대조 현황 (화면 안내용): 시도한 거래, 새로 받은 필지, 면적이 있는 필지, 1개로 좁힌 거래
-const NEDST = { try: 0, got: 0, ok: 0, one: 0, fail: 0, way: '' };
-// 동시에 2건, 0.25초 간격으로만 부른다 (한꺼번에 많이 부르면 브이월드가 끊는다). 한 필지 실패는 그 필지만 '모름'으로 두고,
-// 연속 12번 실패하거나 인증키 오류일 때만 이번 조회의 공부면적 대조를 멈춘다.
-let NEDRUN = 0,
-  NEDBAD = 0;
-const NEDQ = [];
-let NEDLAST = 0;
+// 이번 조회의 공부상 면적 대조 현황 (화면 안내용): 대조한 거래, 새로 받은 필지, 면적이 있는 필지, 1필지로 좁힌 거래, 응답 실패 필지
+const NEDST = { try: 0, got: 0, ok: 0, one: 0, fail: 0 };
+// 동시에 2건, 0.25초 간격으로만 부른다 (한꺼번에 많이 부르면 브이월드가 끊는다)
 async function nedSlot(fn) {
-  while (NEDRUN >= 2) await new Promise(r => NEDQ.push(r));
-  NEDRUN++;
-  const gap = NEDLAST + 250 - Date.now(); // 호출 사이 최소 0.25초
-  NEDLAST = Math.max(Date.now(), NEDLAST + 250);
+  while (NED.run >= 2) await new Promise(r => NED.q.push(r));
+  NED.run++;
+  const gap = NED.last + 250 - Date.now();
+  NED.last = Math.max(Date.now(), NED.last + 250);
   if (gap > 0) await sleep(gap);
   try {
     return await fn();
   } finally {
-    NEDRUN--;
-    const n = NEDQ.shift();
+    NED.run--;
+    const n = NED.q.shift();
     if (n) n();
   }
 }
+// 후보 필지들 중 공부 면적이 거래면적과 같고(±0.1㎡) 용도지역도 같은 필지만 남긴다. 한 필지 실패는 그 필지만 '모름'으로 후보에 두고,
+// 연속 12번 실패하거나 인증키 오류일 때만 이번 조회의 대조를 멈춘다. 전부 못 받으면 null(원래 후보 유지)
 async function nedNarrow(code10, t, hit) {
   NEDST.try++;
   if (!NEDKEY || NEDERR.msg || hit.length > 30) return null;
@@ -486,12 +385,12 @@ async function nedNarrow(code10, t, hit) {
     hit.map(async p => {
       if (NEDERR.msg) return [p, undefined];
       try {
-        const r = await nedSlot(() => nedLand(vwPnu(code10, p[0])));
-        NEDBAD = 0;
+        const r = await nedLand(vwPnu(code10, p[0]));
+        NED.bad = 0;
         return [p, r];
       } catch (e) {
         if (!e.to && !e.net) NEDERR.msg = e.msg || '국가중점 API 조회 실패';
-        else if (++NEDBAD >= 12) NEDERR.msg = (e.msg || '국가중점 API 접속 실패') + ' (연속 12회)';
+        else if (++NED.bad >= 12) NEDERR.msg = (e.msg || '국가중점 API 접속 실패') + ' (연속 12회)';
         NEDST.fail++;
         return [p, undefined];
       }
@@ -499,9 +398,52 @@ async function nedNarrow(code10, t, hit) {
   );
   t.nedPart = info.some(([, r]) => r === undefined); // 못 받은 필지가 있으면 다음 조회 때 이어서 대조
   if (info.every(([, r]) => r === undefined)) return null;
-  const tz = typeof zn === 'function' ? zn(t.zone) : '';
-  // 공부 면적을 못 받은 필지는 맞는지 모르므로 후보에 남긴다
+  const tz = zn(t.zone);
   return info.filter(([, r]) => r === undefined || (r && r.ar > 0 && Math.abs(r.ar - t.area) <= 0.1 && (!tz || !r.zone || zn(r.zone) === tz))).map(([p]) => p);
+}
+// 가려진 지번 거래 중 아직 대조하지 않았거나(t.vw 없음) 공부면적을 다 못 받은(t.nedPart) 거래
+const vwTodo = t => (!t.vw || t.nedPart) && !t.share && vwJm(t.kind);
+// 거래마다 걸칠 수 있는 필지 묶음 id(법정동코드+묶음)를 붙인다
+function vwJobs(ms, st) {
+  const jobs = [];
+  for (const g of ms) {
+    const code = VWCODE.get(g.code + '|' + g.umd);
+    if (!code) continue;
+    for (const t of g.trades.filter(vwTodo)) {
+      const ks = vwMaskKeys(t.jibun, t.kind);
+      if (ks) jobs.push({ g, t, ids: ks.map(k => code + k) });
+      else st.skip++;
+    }
+  }
+  return jobs;
+}
+// 지목·지적도 면적·지번 패턴으로 1차 후보 → (국가중점 키가 있으면) 공부상 면적·용도지역으로 다시 좁힌다
+async function vwCandidates(t, ids, st) {
+  const jm = vwJm(t.kind),
+    re = vwMaskRe(t.jibun),
+    ned = NEDKEY && !NEDERR.msg,
+    tol = ned ? Math.max(t.area * 0.045, 2.5) : Math.max(t.area * 0.03, 2), // 공부 면적으로 다시 맞출 수 있으면 조금 넓게 추린다
+    hit = ids.flatMap(i => VWPARC.get(i)).filter(p => p[1] === jm && Math.abs(p[2] - t.area) <= tol && (!re || re.test(p[0])));
+  if (!ned || !hit.length) return hit;
+  const nh = await nedNarrow(ids[0].slice(0, 10), t, hit);
+  if (!nh) return hit;
+  t.ned = true;
+  st.ned++;
+  if (nh.length === 1) NEDST.one++;
+  return nh.length ? nh : hit; // 공부 면적이 맞는 필지가 없으면(분할·합병 등) 지적도 면적 후보를 그대로 둔다
+}
+// 가려진 묶음 g의 거래 t를 추정 필지 p의 묶음으로 옮긴다 (없으면 새로 만들어 near에 더함)
+function vwPlace(g, t, p, near, inNear) {
+  const key = g.code + '|' + g.umd + '|' + p[0];
+  let pg = LCD.land.get(key);
+  if (!pg) LCD.land.set(key, (pg = { key, code: g.code, umd: g.umd, sgg: g.sgg, jibun: p[0], masked: false, est: true, trades: [], pe: [p[3], p[4]], p: undefined }));
+  g.trades.splice(g.trades.indexOf(t), 1);
+  Object.assign(t, { mj: t.jibun, jibun: p[0], est: true, cand: 0 });
+  pg.trades.push(t);
+  if (!inNear.has(pg)) {
+    inNear.add(pg);
+    near.push(pg);
+  }
 }
 // near: 반경 근처 필지 묶음들. 가려진 묶음의 거래를 필지로 옮기고 새 필지 묶음을 near에 더한다.
 async function vwEstimate(kind, near, tok) {
@@ -509,38 +451,21 @@ async function vwEstimate(kind, near, tok) {
   const st = { est: 0, cand: 0, none: 0, fail: 0, skip: 0, jfail: 0, ned: 0 };
   LC.vw = st;
   if (!VWKEY || kind !== 'land') return;
-  const ms = near.filter(g => g.masked && g.trades.some(t => (!t.vw || t.nedPart) && !t.share && vwJm(t.kind)));
+  const ms = near.filter(g => g.masked && g.trades.some(vwTodo));
   if (!ms.length) return;
-  // 1) 법정동 코드
-  await pool(ms, 4, async g => {
-    if (tok === S.token) await vwDongCode(g);
-  });
-  // 2) 거래마다 걸칠 수 있는 묶음을 모아 한 번씩만 받는다
-  const jobs = [],
-    need = new Set();
-  for (const g of ms) {
-    const code = VWCODE.get(g.code + '|' + g.umd);
-    if (!code) continue;
-    for (const t of g.trades) {
-      if ((t.vw && !t.nedPart) || t.share || !vwJm(t.kind)) continue;
-      const ks = vwMaskKeys(t.jibun, t.kind);
-      if (!ks) {
-        st.skip++;
-        continue;
-      }
-      const ids = ks.map(k => code + k);
-      ids.forEach(i => need.add(i));
-      jobs.push({ g, t, ids });
-    }
-  }
+  // 1) 법정동 코드 → 2) 거래가 걸치는 묶음을 한 번씩만 받는다
+  await vwDongCodes(ms, tok);
+  const jobs = vwJobs(ms, st),
+    need = [...new Set(jobs.flatMap(j => j.ids))];
   let n = 0;
-  await pool([...need], 3, async id => {
+  await pool(need, 3, async id => {
     if (tok !== S.token) return;
     await vwGet(id.slice(0, 10), id.slice(10));
-    status(`필지 면적 대조 중… ${++n}/${need.size}${need.size > 3 ? ' (처음 한 번만 오래 걸려요)' : ''}`);
+    status(`필지 면적 대조 중… ${++n}/${need.length}${need.length > 3 ? ' (처음 한 번만 오래 걸려요)' : ''}`);
   });
   if (tok !== S.token) return;
-  // 3) 면적·지목·지번 패턴 대조
+  // 3) 대조: 1필지면 그 필지로 옮기고, 여러 필지면 후보 지번을 남긴다
+  const inNear = new Set(near);
   let m = 0;
   await pool(jobs, 3, async ({ g, t, ids }) => {
     if (tok !== S.token) return;
@@ -550,32 +475,9 @@ async function vwEstimate(kind, near, tok) {
     }
     if (NEDKEY && jobs.length > 3) status(`공부상 면적 대조 중… ${++m}/${jobs.length}`);
     t.vw = true;
-    const jm = vwJm(t.kind),
-      re = vwMaskRe(t.jibun),
-      tol = NEDKEY && !NEDERR.msg ? Math.max(t.area * 0.045, 2.5) : Math.max(t.area * 0.03, 2), // 공부 면적으로 다시 맞출 수 있으면 넓게 추린다
-      hit0 = ids.flatMap(i => VWPARC.get(i)).filter(p => p[1] === jm && Math.abs(p[2] - t.area) <= tol && (!re || re.test(p[0])));
-    let hit = hit0;
-    if (hit0.length > 1 || (hit0.length === 1 && NEDKEY)) {
-      const nh = await nedNarrow(ids[0].slice(0, 10), t, hit0);
-      if (nh) {
-        t.ned = true;
-        st.ned++;
-        if (nh.length === 1) NEDST.one++;
-        if (nh.length) hit = nh; // 공부 면적이 맞는 필지가 없으면(분할·합병 등) 지적도 면적 후보를 그대로 둔다
-      }
-    }
+    const hit = await vwCandidates(t, ids, st);
     if (hit.length === 1) {
-      const p = hit[0],
-        key = g.code + '|' + g.umd + '|' + p[0];
-      let pg = LCD.land.get(key);
-      if (!pg) LCD.land.set(key, (pg = { key, code: g.code, umd: g.umd, sgg: g.sgg, jibun: p[0], masked: false, est: true, trades: [], pe: [p[3], p[4]], p: undefined }));
-      g.trades.splice(g.trades.indexOf(t), 1);
-      t.mj = t.jibun;
-      t.jibun = p[0];
-      t.est = true;
-      t.cand = 0;
-      pg.trades.push(t);
-      if (!near.includes(pg)) near.push(pg);
+      vwPlace(g, t, hit[0], near, inNear);
       st.est++;
     } else if (hit.length > 1) {
       t.cand = hit.length;
@@ -583,6 +485,21 @@ async function vwEstimate(kind, near, tok) {
       st.cand++;
     } else st.none++;
   });
+}
+// ---- 화면 안내 문구 ----
+const vwFailTxt = v =>
+  `브이월드 응답이 늦어 ${[v.fail ? `가려진 거래 ${v.fail}건의 지번 추정` : '', v.jfail ? `${v.jfail}곳의 공시지가` : ''].filter(Boolean).join('과 ')}을(를) 못 했어요.`;
+function vwStatusLines(v) {
+  if (VWERR.msg) return [VWERR.msg + ' — 지번 추정 없이 표시해요.'];
+  const m = [];
+  if (v.est || v.cand) m.push(`가려진 거래 중 ${v.est}건은 필지로 추정했고 ${v.cand}건은 후보가 여러 개라 동 묶음에 남겼어요.`);
+  if (NEDERR.msg) m.push(NEDERR.msg + ` — 남은 거래는 지적도 면적으로만 추정했어요 (그 전까지 ${NEDST.one}건을 1필지로 좁힘).`);
+  else if (S.asset === 'land' && NEDKEY && NEDST.try)
+    m.push(
+      `공부상 면적 대조: 후보가 있는 거래 ${NEDST.try}건 중 ${NEDST.one}건을 1필지로 좁힘 (새로 받은 필지 ${NEDST.got}개, 면적 확인 ${NEDST.ok}개${NEDST.fail ? `, 응답 실패 ${NEDST.fail}개 — 같은 위치를 다시 조회하면 이어서 받아요` : ''}).`,
+    );
+  if (v.fail || v.jfail) m.push(vwFailTxt(v) + ' 목록 위 「브이월드 다시 시도」로 이어 받을 수 있어요(받은 부분은 저장돼 바로 나와요).');
+  return m;
 }
 // 대상지(검색·클릭한 위치)의 용도지역 — 브이월드 용도지역 도면(도시·관리·농림·자연환경보전) 4종을 점으로 조회
 const VWZONE = new Map();

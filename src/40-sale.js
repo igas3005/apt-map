@@ -61,9 +61,9 @@ async function ensureSilv(codes, months) {
   const err = await ensureMonths({ codes, months: months || S.months, done: SDONE, pend: SPEND, run: silvMonth });
   if (err) X.err.push('분양권 실거래: ' + (err.kind === 'net' ? '접속 실패' : err.kind + ' ' + (err.msg || '')));
 }
-async function odGet(path, cond) {
-  const key = apiKey();
-  const q = new URLSearchParams({ page: 1, perPage: 1000, serviceKey: key });
+// 청약홈(공공데이터포털 odcloud) 한 쪽 받기
+async function odPage(path, cond, page, perPage) {
+  const q = new URLSearchParams({ page, perPage, serviceKey: apiKey() });
   for (const k in cond) q.set(`cond[${k}]`, cond[k]);
   let r;
   try {
@@ -71,35 +71,26 @@ async function odGet(path, cond) {
   } catch (e) {
     throw { kind: 'net' };
   }
-  if (!r.ok) throw { kind: r.status === 401 || r.status === 403 ? 'key' : 'api', msg: 'HTTP ' + r.status };
-  const j = await r.json();
-  return Array.isArray(j.data) ? j.data : [];
+  if (!r.ok) {
+    let t = '';
+    try {
+      t = (await r.text()).slice(0, 120);
+    } catch (e) {}
+    throw { kind: r.status === 401 || r.status === 403 ? 'key' : 'api', msg: 'HTTP ' + r.status + ' ' + t };
+  }
+  return r.json();
 }
+const odData = j => (Array.isArray(j.data) ? j.data : []);
+const odGet = async (path, cond) => odData(await odPage(path, cond, 1, 1000));
 // 청약홈 분양정보: 시도 단위로 받아 둔다. 조건 검색이 거절되면 조건 없이 받아 화면에서 거른다.
 const ST = { meta: '', log: '', sido: '서울', q: '', years: 2, rows: null, err: null, loading: false, init: false, diag: '', ot: '' };
 const SALEROW = new Map();
 let salePin = null;
 async function odPages(path, cond, maxPages) {
-  const key = apiKey();
   const all = [];
   for (let page = 1; page <= maxPages; page++) {
-    const q = new URLSearchParams({ page, perPage: 500, serviceKey: key });
-    for (const k in cond) q.set(`cond[${k}]`, cond[k]);
-    let r;
-    try {
-      r = await fetch(OD + path + '?' + q);
-    } catch (e) {
-      throw { kind: 'net' };
-    }
-    if (!r.ok) {
-      let t = '';
-      try {
-        t = (await r.text()).slice(0, 120);
-      } catch (e) {}
-      throw { kind: r.status === 401 || r.status === 403 ? 'key' : 'api', msg: 'HTTP ' + r.status + ' ' + t };
-    }
-    const j = await r.json(),
-      d = Array.isArray(j.data) ? j.data : [];
+    const j = await odPage(path, cond, page, 500),
+      d = odData(j);
     ST.meta =
       `page ${page}: currentCount=${j.currentCount} matchCount=${j.matchCount} totalCount=${j.totalCount}` +
       (Array.isArray(j.data) ? '' : ' / 응답 키: ' + Object.keys(j).join(','));
@@ -315,10 +306,11 @@ async function loadExtras(tok) {
   await ensureSilv(codes);
   if (tok !== S.token) return;
   const cut = cutoff(),
-    silv = [];
+    silv = [],
+    allCodes = withLegacy(codes);
   await Promise.all(
     [...SILVG.values()]
-      .filter(g => codes.has(g.code) || [...codes].some(c => (LEGACY[c] || []).includes(g.code)))
+      .filter(g => allCodes.has(g.code))
       .map(async g => {
         const tr = g.trades.filter(t => t[0] >= cut);
         if (!tr.length) return;

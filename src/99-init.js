@@ -24,7 +24,7 @@ function bind() {
   });
   $('#band').innerHTML = BANDS.map(b => `<option value="${b.k}">${b.t}</option>`).join('');
   $('#rad').onchange = () => {
-    S.rad = +$('#rad').value;
+    S.rad = S.radBy[S.asset] = +$('#rad').value;
     if (circle) circle.setRadius(S.rad);
     refresh(true);
   };
@@ -148,70 +148,80 @@ function loadKakao() {
     document.head.appendChild(s);
   });
 }
-// 인증키 칸 3개(국토부·브이월드·국가중점)를 접히는 상자 하나에 모은다. 키가 다 있으면 접어 두고, 빠진 키가 있으면 펼친다.
-function keyFold() {
-  let f = document.getElementById('keyfold');
+// 인증키 칸 3개(국토부·브이월드·국가중점)를 접히는 '인증키 설정' 상자 하나에 모은다. 키가 다 있으면 접어 두고, 빠진 키가 있으면 펼친다.
+const KEYSPEC = [
+  {
+    id: 'molit', ls: 'molit_key', name: '국토부', label: '국토부 인증키', ph: '국토부(공공데이터포털) 인증키 붙여넣기',
+    get: () => KEY,
+    set: v => {
+      KEY = v;
+      S.hasData = !!v;
+      if (!v) return;
+      apiIdx = 0;
+      apiLocked = false;
+      bldErr = null;
+      kaptErr = null;
+      if (S.tab === 'sale') loadSaleTab();
+      if (S.center) refresh(false);
+      else status('주소를 검색하면 시세가 표시돼요.');
+    },
+  },
+  {
+    id: 'vworld', ls: 'vworld_key', name: '브이월드', label: '브이월드 인증키', ph: '브이월드 2D데이터 API 키 (토지 지번 추정·용도지역)',
+    get: () => VWKEY,
+    set: v => {
+      VWKEY = v;
+      if (v && isLC() && S.center) refresh(false);
+    },
+  },
+  {
+    id: 'ned', ls: 'vworld_ned_key', name: '국가중점', label: '브이월드 국가중점 키', ph: '브이월드 국가중점 API 키 (후보 필지 공부상 면적 대조)',
+    get: () => NEDKEY,
+    set: v => {
+      NEDKEY = v;
+      NEDERR.msg = '';
+      if (v && isLC() && S.center) refresh(false);
+    },
+  },
+];
+function renderKeys() {
+  let f = $('#keyfold');
   if (!f) {
     f = document.createElement('details');
     f.id = 'keyfold';
     f.className = 'keyfold';
-    f.innerHTML = '<summary></summary>';
     $('.ctrl').after(f);
+    f.addEventListener('toggle', () => (f.dataset.touched = '1'));
   }
-  return f;
-}
-function keyFoldSum() {
-  const f = document.getElementById('keyfold');
-  if (!f) return;
-  const ks = [['국토부', KEY], ['브이월드', typeof VWKEY !== 'undefined' && VWKEY], ['국가중점', typeof NEDKEY !== 'undefined' && NEDKEY]],
-    miss = ks.filter(k => !k[1]).map(k => k[0]);
-  f.querySelector('summary').textContent = miss.length ? `인증키 설정 · ${miss.join('·')} 키 없음` : '인증키 설정 · 3개 사용 중';
+  const miss = KEYSPEC.filter(k => !k.get()).map(k => k.name);
+  f.innerHTML =
+    `<summary>${miss.length ? `인증키 설정 · ${miss.join('·')} 키 없음` : `인증키 설정 · ${KEYSPEC.length}개 사용 중`}</summary>` +
+    KEYSPEC.map(k =>
+      k.get()
+        ? `<div class="keybox"><span>${k.label} ${k.get() === DEFKEY[k.id] ? '사이트 기본 키 사용 중' : '저장됨 (이 브라우저에만)'}</span> <button data-kchg="${k.id}">변경</button></div>`
+        : `<div class="keybox"><input data-kin="${k.id}" type="password" autocomplete="off" placeholder="${k.ph}"><button data-ksave="${k.id}" class="pri">저장</button></div>`,
+    ).join('');
   if (miss.length && !f.dataset.touched) f.open = true;
-}
-function renderKey() {
-  let el = $('#keybox');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'keybox';
-    el.className = 'keybox';
-    keyFold().appendChild(el);
-  }
-  setTimeout(keyFoldSum);
-  if (KEY) {
-    el.innerHTML = '<span>국토부 인증키 ' + (KEY === DEFKEY.molit ? '사이트 기본 키 사용 중' : '저장됨 (이 브라우저에만)') + '</span> <button id="kchg">변경</button>';
-    $('#kchg').onclick = () => {
-      KEY = '';
-      S.hasData = false;
-      renderKey();
-    };
-    return;
-  }
-  el.innerHTML =
-    '<input id="kin" type="password" autocomplete="off" placeholder="국토부 실거래가 인증키 붙여넣기"><button id="ksave" class="pri">저장</button><small>키는 이 브라우저에만 저장되고 사이트나 저장소에는 올라가지 않아요.</small>';
-  $('#ksave').onclick = () => {
-    const v = $('#kin').value.trim();
-    if (!v) return;
-    KEY = v;
-    try {
-      localStorage.setItem('molit_key', v);
-    } catch (e) {}
-    S.hasData = true;
-    apiIdx = 0;
-    apiLocked = false;
-    bldErr = null;
-    kaptErr = null;
-    renderKey();
-    if (S.tab === 'sale') loadSaleTab();
-    if (S.center) refresh(false);
-    else status('주소를 검색하면 시세가 표시돼요.');
+  f.onclick = e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const k = KEYSPEC.find(x => x.id === (b.dataset.kchg || b.dataset.ksave));
+    if (b.dataset.kchg) {
+      saveKey(k.ls, '');
+      k.set('');
+    } else {
+      const v = f.querySelector(`[data-kin="${k.id}"]`).value.trim();
+      if (!v) return;
+      saveKey(k.ls, v);
+      k.set(v);
+    }
+    f.dataset.touched = '1';
+    renderKeys();
   };
 }
 async function init() {
   bind();
-  renderKey();
-  renderVwKey();
-  keyFoldSum();
-  keyFold().addEventListener('toggle', e => (e.currentTarget.dataset.touched = '1'));
+  renderKeys();
   renderList();
   await loadCaches();
   try {

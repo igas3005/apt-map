@@ -39,6 +39,20 @@ function fetch(u, opt) {
 }
 const cfg = window.APP_CONFIG || {};
 const DEFKEY = window.APP_KEYS || {}; // site/keys.js 기본 인증키 (브라우저에 넣은 키가 우선)
+// 브라우저에 저장한 키 → 없으면 사이트 기본 키
+const loadKey = (ls, def) => {
+  let v = '';
+  try {
+    v = localStorage.getItem(ls) || '';
+  } catch (e) {}
+  return v || DEFKEY[def] || '';
+};
+const saveKey = (ls, v) => {
+  try {
+    if (v) localStorage.setItem(ls, v);
+    else localStorage.removeItem(ls);
+  } catch (e) {}
+};
 const PY = 3.3058; // ㎡ -> 평
 const SUPPLY = 1.32; // 전용 -> 공급 면적 대략 비율 (평형 표시용 추정치)
 const BANDS = [
@@ -54,6 +68,7 @@ const S = {
   tab: 'trade',
   center: null,
   rad: 1000,
+  radBy: { apt: 1000, offi: 1000, land: 500, nrg: 1000 }, // 유형별로 마지막에 고른 반경 (토지는 500m로 시작)
   months: 12,
   band: 'all',
   metric: 'latest',
@@ -73,7 +88,6 @@ let C = [],
   centerMarker,
   geocoder,
   places;
-const TR = new Map(); // 시군구코드 -> {c:{id:[[ymd,area,floor,amt]]}} | null
 
 /* ---------- 유틸 ---------- */
 const esc = s => String(s).replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[m]);
@@ -84,6 +98,18 @@ function hav(a, b, c, d) {
   const x = Math.sin(dl / 2) ** 2 + Math.cos(a * t) * Math.cos(c * t) * Math.sin(dn / 2) ** 2;
   return 12742000 * Math.asin(Math.sqrt(x));
 }
+// 배열을 key(x)별로 묶는다: Map(key → 원소들), 처음 나온 순서 유지
+const groupBy = (arr, key) => {
+  const m = new Map();
+  for (const x of arr) {
+    const k = key(x);
+    const v = m.get(k);
+    if (v) v.push(x);
+    else m.set(k, [x]);
+  }
+  return m;
+};
+const nf = v => Math.round(v).toLocaleString('ko-KR'); // 1234.5 → '1,235'
 const med = a => {
   const s = a.slice().sort((x, y) => x - y),
     n = s.length;

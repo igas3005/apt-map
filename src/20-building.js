@@ -235,11 +235,7 @@ function infoLine(c) {
 }
 function dominant(arr, fl) {
   // 거래가 가장 많은 전용면적 타입 (fl: 소수점 버림으로 묶음, 84.97㎡→84)
-  const g = new Map();
-  for (const t of arr) {
-    const k = fl ? Math.floor(t[1] + 1e-6) : Math.round(t[1]);
-    (g.get(k) || g.set(k, []).get(k)).push(t);
-  }
+  const g = groupBy(arr, t => (fl ? Math.floor(t[1] + 1e-6) : Math.round(t[1])));
   let best = null;
   for (const [k, v] of g) {
     const mx = Math.max(...v.map(t => t[0]));

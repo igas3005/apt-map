@@ -302,7 +302,9 @@ function reportKit(pres, src) {
     valAxisLabelFormatCode: '#,##0',
     dataLabelFormatCode: '#,##0',
   });
-  return { pres, F, FH, NAVY, INK, MUTE, LINE, BG, ACC, GOLD, GOLDBG, ZEBRA, WARN, LX, LW, today, n, mean, TH, cell, tbl, page, kpi, chartBase };
+  // 표·차트 위 소제목 (11pt 굵게)
+  const sub = (sl, text, x, y, w) => sl.addText(text, { x, y, w, h: 0.26, fontFace: F, fontSize: 11, bold: true, color: INK, margin: 0, isTextBox: true });
+  return { pres, F, FH, NAVY, INK, MUTE, LINE, BG, ACC, GOLD, GOLDBG, ZEBRA, WARN, LX, LW, today, n, mean, TH, cell, tbl, page, kpi, chartBase, sub };
 }
 /* ---------- 아파트·오피스텔 시장조사 PPT가 같이 쓰는 조회·쪽 부품 ----------
    두 PPT에서 모양이 같은 쪽(위치도·추이·요약표·단지/건물별 본문·조사 기준·기준과 한계)과 준비 단계(건물 정보·주변 분양)를 여기 둔다.
@@ -378,6 +380,37 @@ const saleMoveYm = r0 =>
     10,
   ) || 0;
 const moveCell = (K, ym, ymNow) => K.cell(ym ? (ym >= ymNow ? '입주 전' : '입주 후') : '-', ym >= ymNow ? { bold: true, color: 'E8710A' } : {});
+// 주변 분양 사례 표의 한 줄 (아파트·오피스텔 공통). extra: 단지명 다음에 넣을 칸(오피스텔 유형 등)
+function saleCells(K, i, x, ymNow, top, pp, cr, extra = []) {
+  const r0 = x.r0;
+  return [
+    K.cell(String.fromCharCode(65 + i), { bold: true, color: 'E8710A' }),
+    K.cell(r0.RCRIT_PBLANC_DE || '-'),
+    K.cell(r0.HOUSE_NM || '', { align: 'left', bold: true }),
+    ...extra,
+    K.cell(saleAddr(r0), { align: 'left' }),
+    K.cell((x.approx ? '~' : '') + distTxt(x.d)),
+    K.cell(K.n(+r0.TOT_SUPLY_HSHLDCO)),
+    K.cell(r0.MVN_PREARNGE_YM || '-'),
+    moveCell(K, saleMoveYm(r0), ymNow),
+    K.cell(top),
+    K.cell(pp, { bold: true, color: K.NAVY }),
+    K.cell(cr),
+  ];
+}
+// PPT 만들기 공통: 버튼 잠금/풀기, 대상지 행정구역
+function reportBtns(on) {
+  for (const id of ['rpt', 'rpt2']) {
+    const b = document.getElementById(id);
+    if (b) b.disabled = !on;
+  }
+}
+async function reportRegion(label) {
+  status(label + ' 준비 중… 대상지 확인');
+  const reg = await centerRegion();
+  if (!reg || !reg.code) throw new Error('대상지의 행정구역을 확인하지 못했어요.');
+  return { reg, code5: String(reg.code).slice(0, 5), d1: reg.region_1depth_name || '', d2: reg.region_2depth_name || '', d3: reg.region_3depth_name || '' };
+}
 // 청약 경쟁률(접수 건수 ÷ 공급 세대). 1순위 구분이 있으면 1순위만, allIfNoRank면 구분이 없을 때 전체로 계산
 function compRatio(cmp, allIfNoRank) {
   if (!(Array.isArray(cmp) && cmp.length && cmp[0].REQ_CNT !== undefined)) return '-';
@@ -390,8 +423,8 @@ function compRatio(cmp, allIfNoRank) {
 }
 // 요약 쪽 왼쪽 아래: 막대 차트(제목·차트·설명). emptyTxt가 있으면 막대가 없을 때 그 문구를 넣는다
 function barBlock(K, sl, { title, name, bars, note, emptyTxt }) {
-  const { pres, F, NAVY, INK, MUTE, LX, chartBase } = K;
-  sl.addText(title, { x: LX, y: 2.8, w: 7.4, h: 0.26, fontFace: F, fontSize: 11, bold: true, color: INK, margin: 0, isTextBox: true });
+  const { pres, F, NAVY, sub, MUTE, LX, chartBase } = K;
+  sub(sl, title, LX, 2.8, 7.4);
   if (bars.length)
     sl.addChart(
       pres.ChartType.bar,
@@ -414,9 +447,9 @@ function barBlock(K, sl, { title, name, bars, note, emptyTxt }) {
 }
 // 요약 쪽 오른쪽: '조사 기준' 상자
 function criteriaBox(K, sl, lines) {
-  const { pres, F, INK, BG } = K;
+  const { pres, F, INK, BG, sub } = K;
   sl.addShape(pres.ShapeType.rect, { x: 8.1, y: 2.72, w: 4.68, h: 4.2, fill: { color: BG }, line: { color: BG, width: 0 } });
-  sl.addText('조사 기준', { x: 8.3, y: 2.85, w: 4.4, h: 0.26, fontFace: F, fontSize: 11, bold: true, color: INK, margin: 0, isTextBox: true });
+  sub(sl, '조사 기준', 8.3, 2.85, 4.4);
   sl.addText(
     lines.map((t, i, a) => ({ text: t, options: { bullet: true, breakLine: i < a.length - 1 } })),
     { x: 8.3, y: 3.2, w: 4.33, h: 3.6, fontFace: F, fontSize: 9.5, color: INK, margin: 0, valign: 'top', paraSpaceAfter: 6, isTextBox: true },
@@ -463,14 +496,14 @@ function locationSlide(K, { mi, pts, salePts, noun, unit, josa, colName, listRef
 }
 // 추이 쪽: 왼쪽 월별 중위 평당가(선), 오른쪽 월별 거래 건수(막대). vals: [[계약일, 평당가]] 최근 24개월, pLabel: '평당가' | '전용 평당가'
 function trendSlide(K, { ms, vals, title, pLabel }) {
-  const { pres, F, NAVY, INK, MUTE, GOLD, LX, page, chartBase } = K;
+  const { pres, F, NAVY, sub, MUTE, GOLD, LX, page, chartBase } = K;
   const byM = ms.map(m => {
     const v = vals.filter(([ymd]) => Math.floor(ymd / 100) === m);
     return { m, lab: ymLabel(m), cnt: v.length, p: v.length ? Math.round(med(v.map(x => x[1]))) : null };
   });
   const withP = byM.filter(x => x.p != null),
     sl = page(title, 'PRICE & VOLUME TREND');
-  sl.addText(`월별 중위 ${pLabel} (만원, 거래가 있는 달만)`, { x: LX, y: 1.4, w: 6, h: 0.26, fontFace: F, fontSize: 11, bold: true, color: INK, margin: 0, isTextBox: true });
+  sub(sl, `월별 중위 ${pLabel} (만원, 거래가 있는 달만)`, LX, 1.4, 6);
   if (withP.length > 1)
     sl.addChart(
       pres.ChartType.line,
@@ -478,7 +511,7 @@ function trendSlide(K, { ms, vals, title, pLabel }) {
       Object.assign(chartBase(), { x: LX, y: 1.7, w: 6.0, h: 5.1, chartColors: [GOLD], lineSize: 2.25, lineDataSymbolSize: 6, catAxisLabelFontSize: 8 }),
     );
   else sl.addText('월별 추이를 그릴 만큼 거래가 없습니다.', { x: LX, y: 1.8, w: 6, h: 0.3, fontFace: F, fontSize: 10, color: MUTE, margin: 0, isTextBox: true });
-  sl.addText('월별 거래 건수 (최근 24개월)', { x: 6.9, y: 1.4, w: 5.9, h: 0.26, fontFace: F, fontSize: 11, bold: true, color: INK, margin: 0, isTextBox: true });
+  sub(sl, '월별 거래 건수 (최근 24개월)', 6.9, 1.4, 5.9);
   sl.addChart(
     pres.ChartType.bar,
     [{ name: '거래 건수', labels: byM.map(x => x.lab), values: byM.map(x => x.cnt) }],
@@ -560,14 +593,7 @@ function profileBody(K, sl, r, { types, ga, tA, tB, ms, ppy }, o) {
 const profileLine = (K, sl, items) =>
   sl.addText(items.filter(Boolean).join('  ·  '), { x: K.LX, y: 1.3, w: K.LW, h: 0.26, fontFace: K.F, fontSize: 10, color: K.MUTE, margin: 0, isTextBox: true });
 // 거래를 전용면적(소수점 버림) 묶음으로: Map(면적 → 거래들)
-function groupByArea(trades) {
-  const g = new Map();
-  for (const t of trades) {
-    const k = Math.floor(t[1] + 1e-6);
-    (g.get(k) || g.set(k, []).get(k)).push(t);
-  }
-  return g;
-}
+const groupByArea = trades => groupBy(trades, t => Math.floor(t[1] + 1e-6));
 // '이 자료의 기준과 한계' 쪽 (빈 줄은 뺀다)
 function methodSlide(K, lines) {
   const { pres, F, INK, BG, LX, LW, page } = K;
@@ -582,7 +608,7 @@ function methodSlide(K, lines) {
 // 상세자료에만 들어가는 쪽: 입지환경·인구·연령·입주예정. 아파트·오피스텔 PPT가 같이 쓴다.
 // K: reportKit 결과 + { reg(법정동 코드 정보), d2(시군구), d3(읍면동), sido }
 async function addDetailSlides(K) {
-  const { pres, page, kpi, tbl, cell, TH, chartBase, F, LX, LW, NAVY, INK, MUTE, GOLD, GOLDBG, n, reg, d3 } = K;
+  const { pres, page, kpi, tbl, cell, TH, chartBase, F, LX, LW, NAVY, sub, MUTE, GOLD, GOLDBG, n, reg, d3 } = K;
   let sl;
   // 입지환경 (카카오 지도 검색)
   status('기초자료 준비 중… 입지환경 조회');
@@ -675,18 +701,7 @@ async function addDetailSlides(K) {
             ? '비교 시점 자료 없음'
             : '대상지 동을 목록에서 찾지 못함',
       );
-      sl.addText(`${pd.sggName} 인구 (명)`, {
-        x: LX,
-        y: 2.75,
-        w: 3.7,
-        h: 0.26,
-        fontFace: F,
-        fontSize: 11,
-        bold: true,
-        color: INK,
-        margin: 0,
-        isTextBox: true,
-      });
+      sub(sl, `${pd.sggName} 인구 (명)`, LX, 2.75, 3.7);
       sl.addChart(
         pres.ChartType.bar,
         [{ name: '인구', labels: ser.map(x => lab(x.ym)), values: pop }],
@@ -704,18 +719,7 @@ async function addDetailSlides(K) {
           valAxisMinVal: Math.floor((Math.min(...pop) * 0.9) / 1000) * 1000,
         }),
       );
-      sl.addText(`${pd.sggName} 세대수 (세대)`, {
-        x: LX + 3.95,
-        y: 2.75,
-        w: 3.7,
-        h: 0.26,
-        fontFace: F,
-        fontSize: 11,
-        bold: true,
-        color: INK,
-        margin: 0,
-        isTextBox: true,
-      });
+      sub(sl, `${pd.sggName} 세대수 (세대)`, LX + 3.95, 2.75, 3.7);
       sl.addChart(
         pres.ChartType.bar,
         [{ name: '세대수', labels: ser.map(x => lab(x.ym)), values: hhs }],
@@ -733,18 +737,7 @@ async function addDetailSlides(K) {
           valAxisMinVal: Math.floor((Math.min(...hhs) * 0.9) / 1000) * 1000,
         }),
       );
-      sl.addText(`읍면동별 (${lab(Z.ym)} · ${lab(A.ym)} 대비)`, {
-        x: LX + 7.95,
-        y: 2.75,
-        w: 4.2,
-        h: 0.26,
-        fontFace: F,
-        fontSize: 11,
-        bold: true,
-        color: INK,
-        margin: 0,
-        isTextBox: true,
-      });
+      sub(sl, `읍면동별 (${lab(Z.ym)} · ${lab(A.ym)} 대비)`, LX + 7.95, 2.75, 4.2);
       const rowsD = Z.d
         .slice()
         .sort((a, b) => b.pop - a.pop)

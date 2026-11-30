@@ -49,6 +49,11 @@ async function exportLC() {
       for (const t of LC.sum.get(it.g.key).arr) rows.push({ g: it.g, d: it.d, t });
     rows.sort((a, b) => b.t.ymd - a.t.ymd || a.d - b.d);
     const gb = r => (r.g.masked ? (r.t.cand ? `비공개(후보 ${r.t.cand}필지: ${r.t.candTxt || ''})` : '비공개(동 단위)') : r.g.est ? (r.t.ned ? '추정(공부면적)' : '추정') : '공개');
+    // 열 번호 → 숫자 서식
+    const F1 = '#,##0.0',
+      F0 = '#,##0',
+      FX = '0.0"배"',
+      fmts = land ? { 9: F1, 10: F1, 11: F0, 12: F0, 14: F0, 15: F0, 16: FX } : { 10: F1, 11: F1, 12: F1, 15: F0, 16: F0, 17: F0, 18: F0, 19: FX };
     rows.forEach((r, i) => {
       const n = i + 2,
         t = r.t,
@@ -62,26 +67,8 @@ async function exportLC() {
         c.border = xlBorder;
         c.alignment = { vertical: 'middle' };
       });
-      const num = (idx, fmt) => (row.getCell(idx).numFmt = fmt);
       row.getCell(2).numFmt = 'yyyy-mm-dd';
-      if (land) {
-        num(9, '#,##0.0');
-        num(10, '#,##0.0');
-        num(11, '#,##0');
-        num(12, '#,##0');
-        num(14, '#,##0');
-        num(15, '#,##0');
-        num(16, '0.0"배"');
-      } else {
-        num(10, '#,##0.0');
-        num(11, '#,##0.0');
-        num(12, '#,##0.0');
-        num(15, '#,##0');
-        num(16, '#,##0');
-        num(17, '#,##0');
-        num(18, '#,##0');
-        num(19, '0.0"배"');
-      }
+      for (const [c, f] of Object.entries(fmts)) row.getCell(+c).numFmt = f;
     });
     const last = rows.length + 1,
       pc = land ? 'L' : 'P', // 평당가 열
