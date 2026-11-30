@@ -259,6 +259,8 @@ let VWDOWN = 0;
 function vwReset() {
   VWERR.msg = '';
   NEDERR.msg = '';
+  Object.assign(NEDST, { try: 0, got: 0, ok: 0, one: 0, fail: 0, way: '' });
+  NEDBAD = 0;
   VWDOWN = 0;
   VWBAD.clear();
 }
@@ -444,24 +446,55 @@ function nedPick(d) {
   return { ar: parseFloat(r.lndpclAr) || 0, zone: String(r.prposArea1Nm || '').trim(), jm: String(r.lndcgrCodeNm || '').trim() };
 }
 function nedLand(pnu) {
-  return cachedMonth('ned1', pnu, '200001', async () => nedPick(await nedFetch(pnu)));
+  return cachedMonth('ned1', pnu, '200001', async () => {
+    const r = nedPick(await nedFetch(pnu));
+    NEDST.got++;
+    if (r && Math.abs(r.ar) > 0) NEDST.ok++;
+    return r;
+  });
 }
 // 후보 필지들 중 공부 면적이 거래면적과 같고(±0.1㎡) 용도지역도 같은 필지만 남긴다. 조회를 못 하면 null(원래 후보 유지)
-async function nedNarrow(code10, t, hit) {
-  if (!NEDKEY || NEDERR.msg || hit.length > 40) return null;
-  const info = [];
+// 이번 조회의 공부상 면적 대조 현황 (화면 안내용): 시도한 거래, 새로 받은 필지, 면적이 있는 필지, 1개로 좁힌 거래
+const NEDST = { try: 0, got: 0, ok: 0, one: 0, fail: 0, way: '' };
+// 동시에 3건까지만 부른다 (한꺼번에 많이 부르면 브이월드가 끊는다). 한 필지 실패는 그 필지만 '모름'으로 두고,
+// 연속 8번 실패하거나 인증키 오류일 때만 이번 조회의 공부면적 대조를 멈춘다.
+let NEDRUN = 0,
+  NEDBAD = 0;
+const NEDQ = [];
+async function nedSlot(fn) {
+  while (NEDRUN >= 3) await new Promise(r => NEDQ.push(r));
+  NEDRUN++;
   try {
-    await pool(hit, 4, async p => {
-      info.push([p, await nedLand(vwPnu(code10, p[0]))]);
-    });
-  } catch (e) {
-    NEDERR.msg = e.msg || '국가중점 API 조회 실패';
-    return null;
+    return await fn();
+  } finally {
+    NEDRUN--;
+    const n = NEDQ.shift();
+    if (n) n();
   }
+}
+async function nedNarrow(code10, t, hit) {
+  NEDST.try++;
+  if (!NEDKEY || NEDERR.msg || hit.length > 40) return null;
+  const info = await Promise.all(
+    hit.map(async p => {
+      if (NEDERR.msg) return [p, undefined];
+      try {
+        const r = await nedSlot(() => nedLand(vwPnu(code10, p[0])));
+        NEDBAD = 0;
+        return [p, r];
+      } catch (e) {
+        if (!e.to && !e.net) NEDERR.msg = e.msg || '국가중점 API 조회 실패';
+        else if (++NEDBAD >= 8) NEDERR.msg = (e.msg || '국가중점 API 접속 실패') + ' (연속 8회)';
+        NEDST.fail++;
+        return [p, undefined];
+      }
+    }),
+  );
+  t.nedPart = info.some(([, r]) => r === undefined); // 못 받은 필지가 있으면 다음 조회 때 이어서 대조
+  if (info.every(([, r]) => r === undefined)) return null;
   const tz = typeof zn === 'function' ? zn(t.zone) : '';
-  return info
-    .filter(([, r]) => r && r.ar > 0 && Math.abs(r.ar - t.area) <= 0.1 && (!tz || !r.zone || zn(r.zone) === tz))
-    .map(([p]) => p);
+  // 공부 면적을 못 받은 필지는 맞는지 모르므로 후보에 남긴다
+  return info.filter(([, r]) => r === undefined || (r && r.ar > 0 && Math.abs(r.ar - t.area) <= 0.1 && (!tz || !r.zone || zn(r.zone) === tz))).map(([p]) => p);
 }
 // near: 반경 근처 필지 묶음들. 가려진 묶음의 거래를 필지로 옮기고 새 필지 묶음을 near에 더한다.
 async function vwEstimate(kind, near, tok) {
@@ -469,7 +502,7 @@ async function vwEstimate(kind, near, tok) {
   const st = { est: 0, cand: 0, none: 0, fail: 0, skip: 0, jfail: 0, ned: 0 };
   LC.vw = st;
   if (!VWKEY || kind !== 'land') return;
-  const ms = near.filter(g => g.masked && g.trades.some(t => !t.vw && !t.share && vwJm(t.kind)));
+  const ms = near.filter(g => g.masked && g.trades.some(t => (!t.vw || t.nedPart) && !t.share && vwJm(t.kind)));
   if (!ms.length) return;
   // 1) 법정동 코드
   await pool(ms, 4, async g => {
@@ -482,7 +515,7 @@ async function vwEstimate(kind, near, tok) {
     const code = VWCODE.get(g.code + '|' + g.umd);
     if (!code) continue;
     for (const t of g.trades) {
-      if (t.vw || t.share || !vwJm(t.kind)) continue;
+      if ((t.vw && !t.nedPart) || t.share || !vwJm(t.kind)) continue;
       const ks = vwMaskKeys(t.jibun, t.kind);
       if (!ks) {
         st.skip++;
@@ -520,6 +553,7 @@ async function vwEstimate(kind, near, tok) {
       if (nh) {
         t.ned = true;
         st.ned++;
+        if (nh.length === 1) NEDST.one++;
         if (nh.length) hit = nh; // 공부 면적이 맞는 필지가 없으면(분할·합병 등) 지적도 면적 후보를 그대로 둔다
       }
     }
@@ -532,6 +566,7 @@ async function vwEstimate(kind, near, tok) {
       t.mj = t.jibun;
       t.jibun = p[0];
       t.est = true;
+      t.cand = 0;
       pg.trades.push(t);
       if (!near.includes(pg)) near.push(pg);
       st.est++;
