@@ -244,7 +244,7 @@ async function makeReport(detail) {
       `연차: 준공 5년 이내 우선(3개 이상), 아니면 10년 이내, 아니면 전체 → 이번 자료는 ${tier}${tierNote}`,
       `규모: ${MINHH}세대 이상 단지만 (미만 ${exSmall}개 제외, 세대수를 확인하지 못한 단지는 포함)`,
       '실거래: 단지별 최근 1년, 1년 내 거래가 없는 단지는 최근 2년',
-      `평당가: 공급면적 기준. 단지별 공급/전용 비율은 K-apt 값을 쓰고, 없는 ${estN}개 단지는 전용 × 1.32로 추정`,
+      `평당가: 공급면적 기준. 단지별 전용률(전용/공급)은 K-apt 값 사용, 없는 ${estN}개 단지는 전용률 ${exTxt(SUPPLY)}로 추정`,
       noTr.length ? `최근 2년 거래가 없는 단지 ${noTr.length}개는 요약표에만 표시` : '대상 단지 모두 최근 2년 내 거래 있음',
       `차트: ${kBar ? kBar + '㎡ 거래가 있는 단지만 (같은 면적끼리 비교)' : '주력 면적 평당가 (84·59㎡ 거래 없음)'}${noK.length ? ', 거래 없는 ' + noK.length + '개 제외' : ''}`,
       `분양: 청약홈 최근 2년 공고, 반경 ${saleRTxt} 이내 ${saleFar ? '없음 → 같은 시·군 가까운 순 ' : ''}${sales.length}건`,
@@ -288,7 +288,7 @@ async function makeReport(detail) {
         '59㎡ 건수',
         '59㎡ 중위가',
         '59㎡ 평당가',
-        '공급/전용',
+        '전용률',
         '기간',
       ].map(t => TH(t, /^(84|59)㎡/.test(t) ? GOLD : NAVY)),
       sumW = [2.4, 0.7, 0.6, 0.75, 0.9, 0.7, 0.95, 0.95, 0.7, 0.95, 0.95, 0.9, 0.78];
@@ -307,7 +307,7 @@ async function makeReport(detail) {
         cell(a59 ? a59.cnt : '-'),
         cell(a59 ? n(a59.med) : '-', { bold: true, color: NAVY }),
         cell(a59 ? n(a59.ppy) : '-'),
-        cell(r.ratio ? r.ratio.toFixed(2) : '1.32*', r.ratio ? {} : { color: WARN }),
+        cell(r.ratio ? exTxt(r.ratio) : exTxt(SUPPLY) + '*', r.ratio ? {} : { color: WARN }),
         cell(r.tr.length ? r.span + '년' : '-'),
       ];
     });
@@ -321,7 +321,7 @@ async function makeReport(detail) {
       colW: sumW,
       title: i =>
         `대상 ${pick.length}개 단지 요약: ${m84.length ? '84㎡ 중위 실거래가 ' + rangeTxt(n, m84) + '만원' : det.length ? '평당가 ' + rangeTxt(n, det.map(r => sumOf(r).ppy)) + '만원' : '거래 없음'}${i ? ' (계속)' : ''}`,
-      note: '단위: 만원 · 전용면적은 소수점 버림(84.97㎡→84㎡, 59.98㎡→59㎡) · 평당가는 공급면적 기준(공급/전용은 K-apt 단지 평균, *는 1.32 추정) · 세대수·층수는 K-apt 또는 건축물대장',
+      note: '단위: 만원 · 전용면적은 소수점 버림(84.97㎡→84㎡, 59.98㎡→59㎡) · 평당가는 공급면적 기준(전용률은 K-apt 단지 평균, *는 75.8% 추정) · 세대수·층수는 K-apt 또는 건축물대장',
     });
 
     // 단지별: 한 쪽에 한 단지 (왼쪽 표, 오른쪽 월별 추이)
@@ -343,7 +343,7 @@ async function makeReport(detail) {
         `${c.umd} ${c.jibun}`,
         `대상지에서 ${distTxt(r.d)}`,
         `최근 ${r.span}년 거래 ${r.tr.length}건`,
-        r.ratio ? `공급/전용 ${r.ratio.toFixed(2)} (K-apt)` : '공급/전용 1.32 (추정)',
+        r.ratio ? `전용률 ${exTxt(r.ratio)} (K-apt)` : `전용률 ${exTxt(SUPPLY)} (추정)`,
       ]);
       const pri = kk => (kk === 84 ? 0 : kk === 59 ? 1 : 2);
       const types = [...groupByArea(r.tr).entries()]
@@ -726,7 +726,7 @@ async function makeReport(detail) {
           near = inR.filter(z => z.d <= radUsed),
           use = near.length ? near : inR,
           sp = use.map(z => z.amt / (z.su / PY));
-        const pyN = Math.round(use.length ? med(use.map(z => z.su / PY)) : med(ps.map(([r, t]) => (t[1] * (r.ratio || 1.32)) / PY))); // 세대당 금액의 공급평수: 분양 사례 공급면적 우선, 없으면 비교 단지 거래 기준
+        const pyN = Math.round(use.length ? med(use.map(z => z.su / PY)) : med(ps.map(([r, t]) => (t[1] * (r.ratio || SUPPLY)) / PY))); // 세대당 금액의 공급평수: 분양 사례 공급면적 우선, 없으면 비교 단지 거래 기준
         const rs = premOut.filter(z => z.ty === k && z.su > 0 && z.v.length >= 3 && z.d <= radUsed).map(z => z.m / (z.su / PY));
         return {
           k,
@@ -839,7 +839,7 @@ async function makeReport(detail) {
         : '',
       noYear && tier !== '전체 연차' ? `준공연도 미확인 ${noYear}개 단지는 연차 구간 선정에서 제외` : '',
       '실거래는 국토교통부 신고 자료, 해제 거래 제외. 최근 두 달은 신고 기한(계약 후 30일)으로 건수가 늘 수 있음',
-      `평당가는 공급면적 기준. 실거래 자료에는 전용면적만 있어 기존 단지는 K-apt 단지 평균 공급/전용 비율을 곱해 산출(같은 단지 안에서도 타입별 2~3% 차이 가능), 비율이 없는 ${estN}개 단지는 1.32로 추정. 분양 사례는 청약홈 주택형별 공급면적 사용`,
+      `평당가는 공급면적 기준. 실거래 자료에는 전용면적만 있어 기존 단지는 전용면적을 K-apt 단지 평균 전용률로 나눠 공급면적 산출(같은 단지 안에서도 타입별 2~3% 차이 가능), 전용률이 없는 ${estN}개 단지는 ${exTxt(SUPPLY)}로 추정. 분양 사례는 청약홈 주택형별 공급면적 사용`,
       noTr.length
         ? `최근 2년 거래가 없어 상세에서 제외한 단지: ${noTr
             .slice(0, 15)
