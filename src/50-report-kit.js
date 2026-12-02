@@ -88,7 +88,7 @@ async function mapImage(center, pts, W, H, pts2) {
         y = Y0(p.lat, z) - oy;
       g.beginPath();
       g.arc(x, y, 26, 0, 6.283);
-      g.fillStyle = '#12263F';
+      g.fillStyle = '#1B2F55';
       g.fill();
       g.lineWidth = 3.5;
       g.strokeStyle = '#fff';
@@ -167,20 +167,22 @@ function reportKit(pres, src) {
     kp: ['KoPubWorld돋움체 Medium', 'KoPubWorld돋움체 Bold'],
     mg: ['맑은 고딕', '맑은 고딕'],
   };
-  let fk = 'ns';
+  let fk = 'mg';
   try {
-    fk = localStorage.getItem('rfont') || 'ns';
+    fk = localStorage.getItem('rfont') || 'mg';
   } catch (e) {}
-  const [F, FH] = FONTS[fk] || FONTS.ns;
-  const NAVY = '0B1F3A',
-    INK = '1F2937',
-    MUTE = '6B7280',
-    LINE = 'DDD8CC',
-    BG = 'F5F2EB',
-    ACC = 'B08D57',
-    GOLD = '9A7B45',
-    GOLDBG = 'F3EBDD',
-    ZEBRA = 'F9F7F2',
+  const [F, FH] = FONTS[fk] || FONTS.mg,
+    HB = fk === 'mg'; // 맑은 고딕은 제목·숫자를 굵게
+  // 색: 시행사형 운용사색 (남색 머리글·청색 포인트·회청색 면)
+  const NAVY = '1B2F55',
+    INK = '222831',
+    MUTE = '5B6B85',
+    LINE = 'C5CCD8',
+    BG = 'E9EDF3',
+    ACC = '3E6AA8',
+    GOLD = '3E6AA8',
+    GOLDBG = 'DCE6F4',
+    ZEBRA = 'F6F8FB',
     WARN = 'C2410C',
     LX = 0.55,
     LW = 12.23;
@@ -215,15 +217,18 @@ function reportKit(pres, src) {
     const sl = pres.addSlide();
     pageNo++;
     sl.background = { color: 'FFFFFF' };
-    sl.addShape(pres.ShapeType.rect, { x: 0, y: 0, w: 13.333, h: 0.12, fill: { color: NAVY }, line: { color: NAVY, width: 0 } });
-    sl.addShape(pres.ShapeType.rect, { x: LX, y: 0.43, w: 0.3, h: 0.04, fill: { color: ACC }, line: { color: ACC, width: 0 } });
-    sl.addText(tag, { x: LX + 0.42, y: 0.31, w: 8, h: 0.26, fontFace: FH, fontSize: 9, color: GOLD, charSpacing: 2, margin: 0, isTextBox: true });
+    sl.addText(tag, { x: LX, y: 0.2, w: 8, h: 0.24, fontFace: F, fontSize: 9, color: MUTE, margin: 0, isTextBox: true });
+    sl.addText('사보이상사 개발사업부  |  ' + today, { x: LX + LW - 5, y: 0.2, w: 5, h: 0.24, fontFace: F, fontSize: 9, color: MUTE, align: 'right', margin: 0, isTextBox: true });
+    sl.addShape(pres.ShapeType.rect, { x: LX, y: 0.5, w: 0.7, h: 0.74, fill: { color: NAVY }, line: { color: NAVY, width: 0 } });
+    sl.addText(String(pageNo), { x: LX, y: 0.5, w: 0.7, h: 0.74, fontFace: FH, bold: HB, fontSize: 20, color: 'FFFFFF', align: 'center', valign: 'middle', margin: 0, isTextBox: true });
+    sl.addShape(pres.ShapeType.rect, { x: LX + 0.7, y: 0.5, w: LW - 0.7, h: 0.74, fill: { color: BG }, line: { color: BG, width: 0 } });
     sl.addText(headline, {
-      x: LX,
-      y: 0.62,
-      w: LW,
-      h: 0.6,
+      x: LX + 0.95,
+      y: 0.5,
+      w: LW - 1.15,
+      h: 0.74,
       fontFace: FH,
+      bold: HB,
       fontSize: 18,
       color: NAVY,
       margin: 0,
@@ -231,6 +236,7 @@ function reportKit(pres, src) {
       isTextBox: true,
       fit: 'shrink',
     });
+    sl.addShape(pres.ShapeType.rect, { x: LX, y: 1.24, w: LW, h: 0.025, fill: { color: ACC }, line: { color: ACC, width: 0 } });
     sl.addShape(pres.ShapeType.rect, { x: LX, y: 7.02, w: LW, h: 0.01, fill: { color: LINE }, line: { color: LINE, width: 0 } });
     sl.addText(`출처: ${src}, 지도 © OpenStreetMap · 기준일 ${today} · 해제 거래 제외 · 참고용`, {
       x: LX,
@@ -243,30 +249,18 @@ function reportKit(pres, src) {
       margin: 0,
       isTextBox: true,
     });
-    sl.addText(String(pageNo), {
-      x: 12.08,
-      y: 7.08,
-      w: 0.7,
-      h: 0.22,
-      fontFace: FH,
-      fontSize: 8,
-      color: GOLD,
-      align: 'right',
-      margin: 0,
-      isTextBox: true,
-    });
     return sl;
   };
   const kpi = (sl, x, y, w, label, value, sub) => {
-    sl.addShape(pres.ShapeType.rect, { x, y, w, h: 1.15, fill: { color: 'FFFFFF' }, line: { color: LINE, width: 0.75 } });
-    sl.addShape(pres.ShapeType.rect, { x, y, w: 0.07, h: 1.15, fill: { color: ACC }, line: { color: ACC, width: 0 } });
-    sl.addText(label, { x: x + 0.22, y: y + 0.12, w: w - 0.34, h: 0.24, fontFace: F, fontSize: 9.5, color: MUTE, margin: 0, isTextBox: true });
+    sl.addShape(pres.ShapeType.rect, { x, y, w, h: 1.15, fill: { color: BG }, line: { color: LINE, width: 0.75 } });
+    sl.addText(label, { x: x + 0.2, y: y + 0.12, w: w - 0.34, h: 0.24, fontFace: F, fontSize: 9.5, color: MUTE, margin: 0, isTextBox: true });
     sl.addText(value, {
-      x: x + 0.22,
+      x: x + 0.2,
       y: y + 0.36,
       w: w - 0.34,
       h: 0.48,
       fontFace: FH,
+      bold: HB,
       fontSize: 24,
       color: NAVY,
       margin: 0,
@@ -274,7 +268,7 @@ function reportKit(pres, src) {
       fit: 'shrink',
     });
     sl.addText(sub || '', {
-      x: x + 0.22,
+      x: x + 0.2,
       y: y + 0.84,
       w: w - 0.34,
       h: 0.22,
@@ -304,7 +298,7 @@ function reportKit(pres, src) {
   });
   // 표·차트 위 소제목 (11pt 굵게)
   const sub = (sl, text, x, y, w) => sl.addText(text, { x, y, w, h: 0.26, fontFace: F, fontSize: 11, bold: true, color: INK, margin: 0, isTextBox: true });
-  return { pres, F, FH, NAVY, INK, MUTE, LINE, BG, ACC, GOLD, GOLDBG, ZEBRA, WARN, LX, LW, today, n, mean, TH, cell, tbl, page, kpi, chartBase, sub };
+  return { pres, F, FH, HB, NAVY, INK, MUTE, LINE, BG, ACC, GOLD, GOLDBG, ZEBRA, WARN, LX, LW, today, n, mean, TH, cell, tbl, page, kpi, chartBase, sub };
 }
 /* ---------- 아파트·오피스텔 시장조사 PPT가 같이 쓰는 조회·쪽 부품 ----------
    두 PPT에서 모양이 같은 쪽(위치도·추이·요약표·단지/건물별 본문·조사 기준·기준과 한계)과 준비 단계(건물 정보·주변 분양)를 여기 둔다.
@@ -778,66 +772,57 @@ async function addDetailSlides(K) {
   status('기초자료 준비 중… 입주예정 조회');
   await addSupplySlide(K, popRes);
 }
-// 표지: 왼쪽 제목·요약, 오른쪽 위치도(배경지도를 못 받으면 도형으로 대체)
+// 표지: 왼쪽 제목·요약, 오른쪽 위치도(배경지도를 못 받으면 도형으로 대체). 흰 바탕, 하단 남색 띠
 function coverSlide(K, mi, title, area, info) {
-  const { pres, F, FH, NAVY, ACC, today } = K;
+  const { pres, F, FH, HB, NAVY, INK, MUTE, LINE, BG, ACC, today } = K;
   const sl = pres.addSlide();
-  sl.background = { color: NAVY };
+  sl.background = { color: 'FFFFFF' };
   if (mi && mi.tiles) {
-    sl.addImage({ data: mi.data, x: 7.3, y: 0, w: 6.033, h: 7.5, sizing: { type: 'cover', w: 6.033, h: 7.5 } });
-    sl.addShape(pres.ShapeType.rect, { x: 7.3, y: 0, w: 6.033, h: 7.5, fill: { color: NAVY, transparency: 38 }, line: { color: NAVY, width: 0 } });
+    sl.addImage({ data: mi.data, x: 7.3, y: 0, w: 6.033, h: 6.85, sizing: { type: 'cover', w: 6.033, h: 6.85 } });
   } else {
-    sl.addShape(pres.ShapeType.rect, { x: 7.3, y: 0, w: 6.033, h: 7.5, fill: { color: '10294A' }, line: { color: '10294A', width: 0 } });
+    sl.addShape(pres.ShapeType.rect, { x: 7.3, y: 0, w: 6.033, h: 6.85, fill: { color: BG }, line: { color: BG, width: 0 } });
     for (let k = 0; k < 4; k++)
       sl.addShape(pres.ShapeType.ellipse, {
         x: 8.2 + k * 0.45,
-        y: 1.6 + k * 0.45,
-        w: 5 - k * 0.9,
-        h: 5 - k * 0.9,
-        fill: { color: '10294A' },
-        line: { color: '24406B', width: 1 },
+        y: 1.35 + k * 0.45,
+        w: 4.6 - k * 0.9,
+        h: 4.6 - k * 0.9,
+        fill: { color: BG },
+        line: { color: LINE, width: 1 },
       });
   }
-  sl.addShape(pres.ShapeType.rect, { x: 7.3, y: 0, w: 0.06, h: 7.5, fill: { color: ACC }, line: { color: ACC, width: 0 } });
-  sl.addText('MARKET SNAPSHOT', {
-    x: 0.8,
-    y: 1.55,
-    w: 6,
-    h: 0.3,
-    fontFace: FH,
-    fontSize: 11,
-    color: ACC,
-    charSpacing: 4,
-    margin: 0,
-    isTextBox: true,
-  });
+  sl.addText('시장조사 보고서', { x: 0.6, y: 0.8, w: 6, h: 0.3, fontFace: F, fontSize: 13, color: MUTE, margin: 0, isTextBox: true });
+  sl.addShape(pres.ShapeType.rect, { x: 0.6, y: 1.2, w: 6.4, h: 0.035, fill: { color: NAVY }, line: { color: NAVY, width: 0 } });
   sl.addText(title, {
-    x: 0.8,
-    y: 2.0,
-    w: 6.4,
+    x: 0.6,
+    y: 1.65,
+    w: 6.5,
     h: 1.9,
     fontFace: FH,
-    fontSize: 36,
-    color: 'FFFFFF',
+    bold: HB,
+    fontSize: 34,
+    color: NAVY,
     margin: 0,
     valign: 'top',
     isTextBox: true,
     paraSpaceAfter: 2,
   });
-  sl.addShape(pres.ShapeType.rect, { x: 0.8, y: 4.1, w: 0.9, h: 0.05, fill: { color: ACC }, line: { color: ACC, width: 0 } });
-  sl.addText(area, { x: 0.8, y: 4.35, w: 6.4, h: 0.45, fontFace: FH, fontSize: 18, color: 'FFFFFF', margin: 0, isTextBox: true });
+  sl.addText(area, { x: 0.6, y: 3.75, w: 6.5, h: 0.45, fontFace: FH, fontSize: 16, color: INK, margin: 0, isTextBox: true });
+  sl.addShape(pres.ShapeType.rect, { x: 0.6, y: 4.45, w: 6.4, h: 1.85, fill: { color: BG }, line: { color: LINE, width: 0.75 } });
   sl.addText(info, {
-    x: 0.8,
-    y: 4.95,
-    w: 6.4,
-    h: 1.2,
+    x: 0.85,
+    y: 4.55,
+    w: 5.95,
+    h: 1.65,
     fontFace: F,
     fontSize: 10.5,
-    color: 'C3CCD9',
+    color: INK,
     margin: 0,
     isTextBox: true,
-    valign: 'top',
+    valign: 'middle',
     paraSpaceAfter: 4,
   });
-  sl.addText(today, { x: 0.8, y: 6.75, w: 4, h: 0.3, fontFace: FH, fontSize: 11, color: ACC, margin: 0, isTextBox: true });
+  sl.addShape(pres.ShapeType.rect, { x: 0, y: 6.85, w: 13.333, h: 0.65, fill: { color: NAVY }, line: { color: NAVY, width: 0 } });
+  sl.addText('사보이상사  개발사업부', { x: 0.6, y: 6.85, w: 6, h: 0.65, fontFace: FH, bold: HB, fontSize: 13, color: 'FFFFFF', margin: 0, valign: 'middle', isTextBox: true });
+  sl.addText(today, { x: 8.3, y: 6.85, w: 4.4, h: 0.65, fontFace: F, fontSize: 12, color: 'FFFFFF', align: 'right', margin: 0, valign: 'middle', isTextBox: true });
 }
