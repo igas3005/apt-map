@@ -1,5 +1,20 @@
 // 아파트 모드: 반경 안 단지 목록 갱신·정렬
 /* ---------- 주변 단지 ---------- */
+// 반경 안 전체 단지(S.base)에서 세대수·준공 필터를 통과한 단지만 S.list로 둔다.
+// 세대수·준공연도를 아직 못 불러온 단지는 확인될 때까지 보여 주고, 조회가 끝났는데도 값이 없으면 필터가 켜진 동안 뺀다.
+function passFilter(c) {
+  if (!S.hhMax && !S.ageMax) return true;
+  const b = BLD[bkey(c)],
+    y = (b && b[1]) || BY.get(c.id) || 0,
+    hh = (b && b[0]) || 0;
+  if (S.hhMax && (b !== undefined || hh) && (!hh || hh > S.hhMax)) return false;
+  if (S.ageMax && (b !== undefined || y) && (!y || S.asOf.getFullYear() - y > S.ageMax)) return false;
+  return true;
+}
+function setList(arr) {
+  S.base = arr;
+  S.list = arr.filter(i => passFilter(C[i.id]));
+}
 function nearby(lat, lon, rad) {
   const dl = (rad / 111320) * 1.05,
     dn = dl / Math.cos((lat * Math.PI) / 180),
@@ -16,7 +31,7 @@ async function refresh(fit) {
   if (S.asset === 'offi') return refreshOffi(fit);
   if (isLC()) return refreshLC(fit);
   const tok = ++S.token;
-  S.list = nearby(S.center.lat, S.center.lon, S.rad);
+  setList(nearby(S.center.lat, S.center.lon, S.rad));
   renderList();
   if (S.hasData) {
     S.liveErr = null;
@@ -29,7 +44,7 @@ async function refresh(fit) {
     }
     if (await ensureDynComplexes(around, tok)) {
       if (tok !== S.token) return;
-      S.list = nearby(S.center.lat, S.center.lon, S.rad);
+      setList(nearby(S.center.lat, S.center.lon, S.rad));
       renderList();
     }
     if (S.liveErr) {
@@ -37,8 +52,12 @@ async function refresh(fit) {
       return;
     }
     status('실거래 조회 중…');
-    await ensureTrades(new Set(S.list.map(i => C[i.id].code)));
+    await ensureTrades(new Set(S.base.map(i => C[i.id].code)));
     if (tok !== S.token) return;
+    if (await addUnmatched(tok)) {
+      if (tok !== S.token) return;
+      setList(nearby(S.center.lat, S.center.lon, S.rad));
+    }
     if (S.liveErr) status(liveErrText(S.liveErr), true);
     else status('');
   } else status('아래에 국토부 인증키를 입력하면 시세가 표시돼요.');
@@ -50,6 +69,7 @@ async function refresh(fit) {
 function recompute() {
   if (S.asset === 'offi') return recomputeOffi();
   if (isLC()) return recomputeLC();
+  S.list = S.base.filter(i => passFilter(C[i.id]));
   S.sum = new Map(S.list.map(i => [i.id, summarize(i.id)]));
   const key = i => {
     const s = S.sum.get(i.id);

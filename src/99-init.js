@@ -28,6 +28,14 @@ function bind() {
     if (circle) circle.setRadius(S.rad);
     refresh(true);
   };
+  const onFilter = () => {
+    S.hhMax = +$('#hh').value;
+    S.ageMax = +$('#age').value;
+    recompute();
+    if (S.center) loadBld(S.token);
+  };
+  $('#hh').onchange = onFilter;
+  $('#age').onchange = onFilter;
   $('#mon').onchange = () => {
     S.months = +$('#mon').value;
     if (S.center) refresh(false);

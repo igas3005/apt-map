@@ -124,7 +124,7 @@ async function fetchMonth(f, ym) {
   for (const [umd, jibun, name, ymd, area, floor, amt, by] of rows) {
     const id = matchRow(f, umd, jibun, name);
     if (id == null) {
-      UNM.push({ f, ym, umd, jibun, name });
+      UNM.push({ f, ym, umd, jibun, name, by });
       continue;
     }
     if (by) BY.set(id, by);

@@ -184,8 +184,9 @@ async function fetchLedger(c, rc, purp) {
 }
 async function loadBld(tok) {
   if (!KEY || bldErr || !geocoder) return;
-  const todo = S.list
-    .slice(0, 80)
+  const filtering = !!(S.hhMax || S.ageMax); // 필터가 켜져 있으면 반경 안 전체(최대 400개)의 세대수·준공연도를 확인
+  const todo = (filtering ? S.base : S.list)
+    .slice(0, filtering ? 400 : 80)
     .map(i => C[i.id])
     .filter(c => BLD[bkey(c)] === undefined);
   if (!todo.length) return;
@@ -201,13 +202,15 @@ async function loadBld(tok) {
       }
       if (tok === S.token && Date.now() - last > 500) {
         last = Date.now();
-        renderList();
+        if (filtering) recompute();
+        else renderList();
       }
     }
   };
   await Promise.all(Array.from({ length: 4 }, worker));
   if (tok !== S.token) return;
-  renderList();
+  if (filtering) recompute();
+  else renderList();
   if (S.sel != null) renderDetail();
   if (bldErr && !S.liveErr)
     status(

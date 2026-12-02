@@ -70,6 +70,9 @@ const S = {
   rad: 1000,
   radBy: { apt: 1000, offi: 1000, land: 500, nrg: 1000 }, // 유형별로 마지막에 고른 반경 (토지는 500m로 시작)
   months: 12,
+  hhMax: 0, // 세대수 필터 (0 = 전체)
+  ageMax: 0, // 준공 연차 필터 (0 = 전체, 연도 단위: 올해 - 준공연도)
+  base: [], // 필터 적용 전 반경 안 전체 단지
   band: 'all',
   metric: 'latest',
   sort: 'dist',
