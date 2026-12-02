@@ -120,7 +120,7 @@ async function makeReport(detail) {
     const { F, NAVY, INK, MUTE, GOLD, GOLDBG, WARN, LX, LW, today, n, TH, cell, tbl, page, kpi, sub } = K0;
     const rOf = r => r.ratio || SUPPLY,
       ppy = (r, t) => t[3] / ((t[1] * rOf(r)) / PY),
-      pyR = (r, a) => Math.round((a * rOf(r)) / PY);
+      pyR = (r, a) => ((a * rOf(r)) / PY).toFixed(1); // 공급평수는 소수 첫째자리까지
     const area = `${d1} ${d2} ${d3}`.trim();
     // 집계
     const pairs1 = pick.flatMap(r => r.all.filter(t => t[0] >= cut1).map(t => [r, t])),
@@ -726,7 +726,7 @@ async function makeReport(detail) {
           near = inR.filter(z => z.d <= radUsed),
           use = near.length ? near : inR,
           sp = use.map(z => z.amt / (z.su / PY));
-        const pyN = Math.round(use.length ? med(use.map(z => z.su / PY)) : med(ps.map(([r, t]) => (t[1] * (r.ratio || SUPPLY)) / PY))); // 세대당 금액의 공급평수: 분양 사례 공급면적 우선, 없으면 비교 단지 거래 기준
+        const pyN = Math.round((use.length ? med(use.map(z => z.su / PY)) : med(ps.map(([r, t]) => (t[1] * (r.ratio || SUPPLY)) / PY))) * 10) / 10; // 세대당 금액의 공급평수: 분양 사례 공급면적 우선, 없으면 비교 단지 거래 기준
         const rs = premOut.filter(z => z.ty === k && z.su > 0 && z.v.length >= 3 && z.d <= radUsed).map(z => z.m / (z.su / PY));
         return {
           k,
@@ -786,7 +786,7 @@ async function makeReport(detail) {
           : P.via.includes('전매')
             ? `주변 분양가 자료가 없어 분양권 전매가(확장비 차감)로 대체`
             : (B.saleN === 1 ? `반경 내 최근 분양 1개 단지의 ${B.k}㎡ 최고 분양가(평당) 적용, 입지 할인 없음` : `반경 내 최근 분양 ${B.saleN}개 단지의 ${B.k}㎡ 최고 분양가(평당) 중위값 적용, 입지 할인 없음`);
-        const rows = [[ttl, '평당가(만원)', `세대당(만원, ${B.pyN}평)`, '산정 근거'].map(TH)];
+        const rows = [[ttl, '평당가(만원)', `세대당(만원, ${B.pyN.toFixed(1)}평)`, '산정 근거'].map(TH)];
         if (P.mid) {
           rows.push(row('상단', P.hi, B, '기준안 +5%', false));
           rows.push(row('기준안', P.mid, B, midNote, true));
