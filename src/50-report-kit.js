@@ -218,7 +218,7 @@ function reportKit(pres, src) {
     pageNo++;
     sl.background = { color: 'FFFFFF' };
     sl.addText(tag, { x: LX, y: 0.2, w: 8, h: 0.24, fontFace: F, fontSize: 9, color: MUTE, margin: 0, isTextBox: true });
-    sl.addText('사보이상사 개발사업부  |  ' + today, { x: LX + LW - 5, y: 0.2, w: 5, h: 0.24, fontFace: F, fontSize: 9, color: MUTE, align: 'right', margin: 0, isTextBox: true });
+    sl.addText(today, { x: LX + LW - 5, y: 0.2, w: 5, h: 0.24, fontFace: F, fontSize: 9, color: MUTE, align: 'right', margin: 0, isTextBox: true });
     sl.addShape(pres.ShapeType.rect, { x: LX, y: 0.5, w: 0.7, h: 0.74, fill: { color: NAVY }, line: { color: NAVY, width: 0 } });
     sl.addText(String(pageNo), { x: LX, y: 0.5, w: 0.7, h: 0.74, fontFace: FH, bold: HB, fontSize: 20, color: 'FFFFFF', align: 'center', valign: 'middle', margin: 0, isTextBox: true });
     sl.addShape(pres.ShapeType.rect, { x: LX + 0.7, y: 0.5, w: LW - 0.7, h: 0.74, fill: { color: BG }, line: { color: BG, width: 0 } });
@@ -352,10 +352,10 @@ async function nearbySales(sido, city, cut2, radUsed) {
     }
     if (!rows.length)
       o.note =
-        ST.log && !SALES.has(saleKey(sido)) ? '청약홈 서버가 자료를 주지 않아 분양 사례를 넣지 못했습니다.' : '최근 2년 내 청약홈 공고가 없습니다.';
-    else if (!geo.length) o.note = '분양 단지의 위치를 확인하지 못했습니다.';
+        ST.log && !SALES.has(saleKey(sido)) ? '청약홈 서버 무응답으로 분양 사례 미반영' : '최근 2년 내 청약홈 공고 없음';
+    else if (!geo.length) o.note = '분양 단지 위치 확인 불가';
   } catch (e) {
-    o.note = '청약홈 분양정보를 조회하지 못했습니다.';
+    o.note = '청약홈 분양정보 조회 실패';
   }
   o.sales = o.sales.slice(0, 9);
   return o;
@@ -458,8 +458,8 @@ function locationSlide(K, { mi, pts, salePts, noun, unit, josa, colName, listRef
   if (mi) sl.addImage({ data: mi.data, x: LX, y: 1.4, w: 8.05, h: 5.4 });
   sl.addText(
     mi && mi.tiles
-      ? `원형 번호는 ${noun}(${listRef}와 동일), 주황 사각형 알파벳은 분양 단지입니다.`
-      : `배경지도를 받지 못해 위치 관계만 표시했습니다. 원형 번호는 ${noun}, 주황 사각형 알파벳은 분양 단지입니다.`,
+      ? `원형 번호: ${noun}(${listRef}와 동일), 주황 사각형 알파벳: 분양 단지`
+      : `배경지도 미수신으로 위치 관계만 표시. 원형 번호: ${noun}, 주황 사각형 알파벳: 분양 단지`,
     { x: LX, y: 6.82, w: 8.2, h: 0.16, fontFace: F, fontSize: 7.5, color: MUTE, margin: 0, isTextBox: true },
   );
   const nC = salePts.length ? 12 : 18;
@@ -504,7 +504,7 @@ function trendSlide(K, { ms, vals, title, pLabel }) {
       [{ name: '중위 ' + pLabel, labels: withP.map(x => x.lab), values: withP.map(x => x.p) }],
       Object.assign(chartBase(), { x: LX, y: 1.7, w: 6.0, h: 5.1, chartColors: [GOLD], lineSize: 2.25, lineDataSymbolSize: 6, catAxisLabelFontSize: 8 }),
     );
-  else sl.addText('월별 추이를 그릴 만큼 거래가 없습니다.', { x: LX, y: 1.8, w: 6, h: 0.3, fontFace: F, fontSize: 10, color: MUTE, margin: 0, isTextBox: true });
+  else sl.addText('월별 추이를 그릴 만큼 거래 없음', { x: LX, y: 1.8, w: 6, h: 0.3, fontFace: F, fontSize: 10, color: MUTE, margin: 0, isTextBox: true });
   sub(sl, '월별 거래 건수 (최근 24개월)', 6.9, 1.4, 5.9);
   sl.addChart(
     pres.ChartType.bar,
@@ -568,7 +568,7 @@ function profileBody(K, sl, r, { types, ga, tA, tB, ms, ppy }, o) {
       [{ name: '중위 ' + o.pLabel, labels: cm.map(x => x.lab), values: cm.map(x => x.p) }],
       Object.assign(chartBase(), { x: 7.9, y: 2.05, w: 4.88, h: tB != null ? 2.25 : 4.75, chartColors: [GOLD], lineSize: 2.25, lineDataSymbolSize: 6, catAxisLabelFontSize: 8 }),
     );
-  else sl.addText('추이를 그릴 만큼 거래가 없습니다.', { x: 7.9, y: 2.15, w: 4.8, h: 0.3, fontFace: F, fontSize: 10, color: MUTE, margin: 0, isTextBox: true });
+  else sl.addText('추이를 그릴 만큼 거래 없음', { x: 7.9, y: 2.15, w: 4.8, h: 0.3, fontFace: F, fontSize: 10, color: MUTE, margin: 0, isTextBox: true });
   if (tB != null) {
     title(`${o.aPrefix}${tB}㎡ 최근 실거래 5건 (최근 2년 ${(ga.get(tB) || []).length}건 중)`, 7.9, 4.42, 4.88);
     tbl(
@@ -618,9 +618,9 @@ async function addDetailSlides(K) {
     tbl(sl, mk(er.R), LX + 6.25, 1.45, 5.9, [0.75, 1.5, 2.2, 0.8, 0.65], 9, 0.34);
     sl.addText(
       [
-        '거리는 대상지에서 직선거리이고, 도보 시간은 80m/분으로 환산한 추정입니다(실제 경로·고저차와 다릅니다).',
-        '카카오맵 장소 검색 결과 기준이며, 개수는 최대 45곳까지만 집계됩니다. 학교 배정(학구도)은 따로 확인해야 합니다.',
-        '버스·광역교통(GTX 등)과 개발계획은 이 쪽에 포함하지 않았습니다.',
+        '거리는 대상지 기준 직선거리, 도보 시간은 80m/분 환산 추정(실제 경로·고저차와 상이)',
+        '카카오맵 장소 검색 결과 기준, 개수는 최대 45곳까지 집계. 학교 배정(학구도)은 별도 확인 필요',
+        '버스·광역교통(GTX 등)과 개발계획은 미포함',
       ].map((t, i, a) => ({ text: t, options: { bullet: true, breakLine: i < a.length - 1 } })),
       { x: LX + 6.25, y: 4.7, w: 5.9, h: 1.6, fontFace: F, fontSize: 9, color: MUTE, margin: 0, valign: 'top', paraSpaceAfter: 4, isTextBox: true },
     );
@@ -635,14 +635,14 @@ async function addDetailSlides(K) {
       pd = await popData(reg);
       popRes = pd;
     } catch (e) {
-      perr = e.message || '조회하지 못했습니다';
+      perr = e.message || '조회 실패';
     }
     const lab = ym => `'${String(ym).slice(2, 4)}.${String(ym).slice(4)}`,
       pct = (a, b) => (b ? (a / b - 1) * 100 : null),
       pt = v => (v == null ? '-' : (v >= 0 ? '+' : '') + v.toFixed(1) + '%');
     if (!pd || pd.ser.length < 2 || !pd.ser[pd.ser.length - 1].s) {
-      sl = page('인구·세대 자료를 불러오지 못했습니다', 'DEMAND · POPULATION');
-      sl.addText(perr || '조회 결과가 없습니다.', {
+      sl = page('인구·세대 자료 조회 실패', 'DEMAND · POPULATION');
+      sl.addText(perr || '조회 결과 없음', {
         x: LX,
         y: 1.5,
         w: LW,
@@ -760,8 +760,8 @@ async function addDetailSlides(K) {
       );
       sl.addText(
         [
-          `행정안전부 주민등록 인구 및 세대현황(법정동 기준, 매년 ${String(pd.ym0).slice(4).replace(/^0/, '')}월 말 기준, 2022.10 이후만 조회 가능). 거주자·거주불명자·재외국민을 포함합니다.`,
-          '주민등록 기준이라 실거주 인구와 다를 수 있고, 전입전출(인구 이동)은 포함하지 않았습니다. 연령 구성은 다음 쪽에 있습니다.',
+          `행정안전부 주민등록 인구 및 세대현황(법정동 기준, 매년 ${String(pd.ym0).slice(4).replace(/^0/, '')}월 말 기준, 2022.10 이후만 조회 가능), 거주자·거주불명자·재외국민 포함`,
+          '주민등록 기준으로 실거주 인구와 상이할 수 있으며 전입전출(인구 이동)은 미포함, 연령 구성은 다음 쪽 참조',
         ].map((t, i, a) => ({ text: t, options: { bullet: true, breakLine: i < a.length - 1 } })),
         { x: LX, y: 6.3, w: LW, h: 0.62, fontFace: F, fontSize: 8.5, color: MUTE, margin: 0, valign: 'top', paraSpaceAfter: 3, isTextBox: true },
       );
@@ -823,6 +823,6 @@ function coverSlide(K, mi, title, area, info) {
     paraSpaceAfter: 4,
   });
   sl.addShape(pres.ShapeType.rect, { x: 0, y: 6.85, w: 13.333, h: 0.65, fill: { color: NAVY }, line: { color: NAVY, width: 0 } });
-  sl.addText('사보이상사  개발사업부', { x: 0.6, y: 6.85, w: 6, h: 0.65, fontFace: FH, bold: HB, fontSize: 13, color: 'FFFFFF', margin: 0, valign: 'middle', isTextBox: true });
+  sl.addText('시장조사 보고서', { x: 0.6, y: 6.85, w: 6, h: 0.65, fontFace: FH, bold: HB, fontSize: 13, color: 'FFFFFF', margin: 0, valign: 'middle', isTextBox: true });
   sl.addText(today, { x: 8.3, y: 6.85, w: 4.4, h: 0.65, fontFace: F, fontSize: 12, color: 'FFFFFF', align: 'right', margin: 0, valign: 'middle', isTextBox: true });
 }
