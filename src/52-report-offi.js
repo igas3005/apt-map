@@ -434,7 +434,7 @@ async function makeOffiReport(detail) {
             ? '59 분양 사례 없음 → 84 기준안 전용평당가 +5% 연동'
             : B.via === '59연동'
               ? '84 분양 사례 없음 → 59 기준안 전용평당가 ÷1.05 연동'
-              : `${rTxt(B)} 최근 2년 오피스텔 분양 ${B.n}개 단지 최고 분양가(전용평당) ${B.n > 1 ? '중위값' : ''}, 입지 할인 없음${B.n < 3 ? ' · 사례 3개 미만(참고용)' : ''}`;
+              : `${rTxt(B)} 최근 2년 오피스텔 분양 ${B.n}개 단지 최고 분양가(전용평당)${B.n > 1 ? ' 중위값' : ''}, 입지 할인 없음${B.n < 3 ? ' · 사례 3개 미만(참고용)' : ''}`;
         const line = (lab, v, note, hl, first) => [
           cell(first ? B.G.t : '', { bold: true, color: NAVY }),
           cell(lab, hl ? { bold: true } : {}),
