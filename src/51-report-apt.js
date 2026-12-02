@@ -34,7 +34,14 @@ async function makeReport(detail) {
       };
     };
     // 반경을 넓혀 가며 준공 5년 이내 단지가 3개 이상 잡히는 첫 반경을 쓴다 (최대 3km)
-    let radUsed = steps[0],
+    // 세대수 100 미만 소형 단지는 비교 의미가 작아 뺀다 (세대수를 못 구한 단지는 남긴다)
+    const MINHH = 100,
+      bigEnough = c => {
+        const b = BLD[bkey(c)];
+        return !b || !b[0] || b[0] >= MINHH;
+      };
+    let exSmall = 0,
+      radUsed = steps[0],
       cand = [],
       t5 = [];
     for (const R of steps) {
@@ -44,7 +51,10 @@ async function makeReport(detail) {
       status(`기초자료 준비 중… 반경 ${radiusTxt(R)} 실거래 조회 (단지 ${cand.length}개)`);
       await ensureTrades(cs, 24);
       if (S.liveErr) throw new Error(liveErrText(S.liveErr));
-      await fetchInfo(cand.filter(c => !BY.get(c.id) && BLD[bkey(c)] === undefined).slice(0, 60), '단지 준공연도 확인');
+      await fetchInfo(cand.filter(c => BLD[bkey(c)] === undefined).slice(0, 120), '단지 세대수·준공연도 확인');
+      const n0 = cand.length;
+      cand = cand.filter(bigEnough);
+      exSmall = n0 - cand.length;
       const rr = cand.map(mk);
       t5 = rr.filter(r => r.year && Y - r.year <= 5);
       if (t5.length >= 3) break;
@@ -232,6 +242,7 @@ async function makeReport(detail) {
     criteriaBox(K0, sl, [
       `범위: 대상지 반경 ${radTxt} 안 아파트 (선택 반경 ${radAsk}${radUsed > S.rad ? ', 비교 단지가 3개 미만이라 확대' : ''})`,
       `연차: 준공 5년 이내 우선(3개 이상), 아니면 10년 이내, 아니면 전체 → 이번 자료는 ${tier}${tierNote}`,
+      `규모: ${MINHH}세대 이상 단지만 (미만 ${exSmall}개 제외, 세대수를 확인하지 못한 단지는 포함)`,
       '실거래: 단지별 최근 1년, 1년 내 거래가 없는 단지는 최근 2년',
       `평당가: 공급면적 기준. 단지별 공급/전용 비율은 K-apt 값을 쓰고, 없는 ${estN}개 단지는 전용 × 1.32로 추정`,
       noTr.length ? `최근 2년 거래가 없는 단지 ${noTr.length}개는 요약표에만 표시` : '대상 단지 모두 최근 2년 내 거래 있음',
