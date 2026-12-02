@@ -232,7 +232,7 @@ function renderDetail() {
       typeOf: t => Math.round(t[1]),
       chip: k => `${k}㎡ (${pyeong(k)}평)`,
       area: a => `${a}㎡ (${pyeong(a)}평)`,
-      note: '연한 막대는 신고 기한(계약 후 30일) 때문에 아직 집계 중일 수 있는 최근 두 달이에요. 평형은 전용면적 기준 추정치(공급면적 ≈ 전용 × 1.32)입니다.',
+      note: '연한 막대는 신고 기한(계약 후 30일) 때문에 아직 집계 중일 수 있는 최근 두 달이에요. 평형은 전용면적 기준 추정치(전용률 75.8% 가정, 공급면적 ≈ 전용 ÷ 0.758)예요.',
     });
   const sv = (SILVC.get(S.sel) || []).filter(t => t[0] >= cut);
   if (sv.length) h += `<div class="sec">분양권·입주권 실거래 (${sv.length}건)</div>` + silvTable(sv);
