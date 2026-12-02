@@ -259,7 +259,8 @@ async function makeOffiReport(detail) {
     }
     // 주변 분양
     const ymNow = S.asOf.getFullYear() * 100 + S.asOf.getMonth() + 1,
-      saleRows = [];
+      saleRows = [],
+      saleMods = []; // 상세자료 분양가 밴드용: 오피스텔 분양 단지의 주택형별 (전용㎡, 최고 분양가)
     for (const x of sales) {
       const r0 = x.r0,
         rid = rowId(r0);
@@ -286,6 +287,12 @@ async function makeOffiReport(detail) {
             top = `전용 ${fl2(ex)}㎡ · ${n(amt)}`;
             pp = n(amt / (ex / PY));
           }
+          if (/오피스텔/.test(typeOf(r0)) && ak)
+            for (const m of mdl) {
+              const a1 = +String(m[ak]).replace(/,/g, ''),
+                e1 = parseFloat(m.EXCLUSE_AR);
+              if (a1 > 0 && e1 > 0) saleMods.push({ x, ex: e1, amt: a1 });
+            }
         }
         cr = compRatio(cmp, true);
       } catch (e) {}
@@ -352,6 +359,142 @@ async function makeOffiReport(detail) {
         margin: 0,
         isTextBox: true,
       });
+    if (detail) {
+      // 분양가 포지션 (상세자료): 오피스텔 분양가 밴드 확정 기준(2026-12-02, officetel-sale-price-band 스킬과 동일)
+      // 1순위 같은 생활권 최근 분양 오피스텔 분양가(같은 타입대끼리, 전용평당가 기준) → 기준안(입지 할인 없음)
+      // 상단 +5%, 하단 −7%(하락장 위험 반영). 59는 같은 단지 84보다 전용평당가 약 5% 높게 연동.
+      // 분양권 웃돈이 확인된 지역만 3~4% 상향하는데, 오피스텔 분양권 전매는 공개 자료가 없어 사이트에서는 상향하지 않는다.
+      const isSeoul = code5.slice(0, 2) === '11';
+      const STEPS = isSeoul ? [500, 700, 3000] : [3000]; // 서울: 같은 역 500m → 700m → 인접 역(보정 필요)
+      const GR = [
+        { k: 84, t: '84 (아파텔)', a: 75, b: 86, r5: 500 },
+        { k: 59, t: '59', a: 50, b: 66, r5: 500 },
+        { k: 'S', t: '수익형 (전용 20~40㎡)', a: 18, b: 40, r5: 100 },
+      ];
+      const r10 = v => Math.round(v / 10) * 10;
+      const bandG = G => {
+        const inG = saleMods.filter(m => m.ex >= G.a && m.ex < G.b);
+        let use = [],
+          R = STEPS[0];
+        for (const st of STEPS) {
+          R = st;
+          const ids = new Map();
+          for (const m of inG.filter(m => m.x.d <= st)) {
+            const id = rowId(m.x.r0),
+              o = ids.get(id);
+            if (!o || m.amt > o.amt) ids.set(id, m); // 단지별 그 타입대 최고 분양가
+          }
+          use = [...ids.values()];
+          if (use.length >= 3) break;
+        }
+        const tr = rows
+          .filter(r => r.year && S.asOf.getFullYear() - r.year <= 5)
+          .flatMap(r => r.all.filter(t => t[0] >= cut1 && t[1] >= G.a && t[1] < G.b));
+        const exAll = use.length ? use.map(m => m.ex) : tr.map(t => t[1]);
+        return {
+          G,
+          R,
+          n: use.length,
+          mid: use.length ? med(use.map(m => m.amt / (m.ex / PY))) : null,
+          ex: exAll.length ? med(exAll) : (G.a + G.b) / 2,
+          ref: tr.length ? med(tr.map(ppy)) : null,
+          refN: tr.length,
+          via: '',
+        };
+      };
+      const BB = GR.map(bandG),
+        b84 = BB[0],
+        b59 = BB[1];
+      if (b59.mid == null && b84.mid != null) {
+        b59.mid = b84.mid * 1.05;
+        b59.via = '84연동';
+      }
+      if (b84.mid == null && b59.mid != null) {
+        b84.mid = b59.mid / 1.05;
+        b84.via = '59연동';
+      }
+      const amtOf = (v, B) => Math.round((r10(v) * (B.ex / PY)) / B.G.r5) * B.G.r5;
+      const eok = v => (v >= 10000 ? (v / 10000).toFixed(2) + '억' : n(v) + '만');
+      const ok = BB.filter(B => B.mid != null);
+      const lead = ok[0];
+      sl = page(
+        lead
+          ? `${lead.G.k === 'S' ? '수익형' : lead.G.k + '타입'} 분양가 기준안 ${eok(amtOf(lead.mid, lead))}원 (전용 평당 ${n(r10(lead.mid))}만원), 범위 ${eok(amtOf(lead.mid * 0.93, lead))}~${eok(amtOf(lead.mid * 1.05, lead))}원`
+          : '오피스텔 분양가 밴드는 주변 분양 사례 부족으로 산출 불가',
+        'PRICING BAND',
+      );
+      const rTxt = B => (isSeoul ? (B.R <= 700 ? `반경 ${radiusTxt(B.R)}` : `반경 3km(인접 역, 역 차이 보정 필요)`) : `반경 ${radiusTxt(B.R)}`);
+      const head = ['타입', '구분', '전용 평당가', '호실당 금액', '산정 근거'].map(TH);
+      const body = [];
+      for (const B of BB) {
+        if (B.mid == null && B.ref == null) continue;
+        const pyTxt = `전용 ${(B.ex / PY).toFixed(2)}평`;
+        const midNote =
+          B.via === '84연동'
+            ? '59 분양 사례 없음 → 84 기준안 전용평당가 +5% 연동'
+            : B.via === '59연동'
+              ? '84 분양 사례 없음 → 59 기준안 전용평당가 ÷1.05 연동'
+              : `${rTxt(B)} 최근 2년 오피스텔 분양 ${B.n}개 단지 최고 분양가(전용평당) ${B.n > 1 ? '중위값' : ''}, 입지 할인 없음${B.n < 3 ? ' · 사례 3개 미만(참고용)' : ''}`;
+        const line = (lab, v, note, hl, first) => [
+          cell(first ? B.G.t : '', { bold: true, color: NAVY }),
+          cell(lab, hl ? { bold: true } : {}),
+          cell(v ? n(r10(v)) : '-', hl && v ? { bold: true } : {}),
+          cell(v ? n(amtOf(v, B)) : '-', hl && v ? { bold: true, fill: { color: GOLDBG } } : {}),
+          cell(note, { align: 'left' }),
+        ];
+        if (B.mid != null) {
+          body.push(line('상단', B.mid * 1.05, `기준안 +5% · ${pyTxt}`, false, true));
+          body.push(line('기준안', B.mid, midNote, true, false));
+          body.push(line('하단', B.mid * 0.93, '기준안 −7% (오피스텔 하락장 위험 반영)', false, false));
+        }
+        body.push(
+          line(
+            '참고: 신축',
+            B.ref,
+            B.ref != null ? `반경 ${radTxt} 준공 5년 이내 오피스텔 최근 1년 실거래 중위 전용평당가 (${B.refN}건) · 하단 참고선` : '반경 안 준공 5년 이내 같은 타입대 실거래 없음',
+            false,
+            B.mid == null,
+          ),
+        );
+      }
+      if (body.length)
+        tbl(sl, [head].concat(body), LX, 1.45, LW, [1.75, 1.0, 1.15, 1.25, 7.03], 9.5, 0.27);
+      else
+        sl.addText('주변 분양 사례와 신축 실거래가 모두 없어 밴드를 잡지 못함', {
+          x: LX,
+          y: 1.5,
+          w: LW,
+          h: 0.28,
+          fontFace: F,
+          fontSize: 10,
+          color: MUTE,
+          margin: 0,
+          isTextBox: true,
+        });
+      sl.addText(
+        [
+          `기준: 같은 생활권 최근 2년 분양 오피스텔 분양가(1순위, 같은 타입대끼리, 입지 할인 없음) → 상단 +5%, 하단 −7%. 비교 반경 ${isSeoul ? '서울은 같은 역 500m → 700m → 인접 역 순' : '같은 지구·생활권 3km'}, 사례 3개 이상인 첫 단계 사용`,
+          '평당가는 전용면적 기준(전용평 소수 둘째자리). 청약홈 오피스텔 자료에는 계약면적이 없어 계약평당가·전용률은 모집공고 확인 필요. 금액은 59·84 500만원, 수익형 100만원 단위 반올림',
+          '오피스텔 분양권 전매는 공개 자료가 없어 2순위 검증과 웃돈 지역 3~4% 상향은 미적용. 상향 여부는 현장 웃돈·마이너스 프리미엄 확인 후 판단',
+          '교차 검증은 별도 확인: 84는 같은 역 500m권 아파트 59 총액의 85~100%, 59는 아파트 59의 70~85%, 수익형은 같은 역 300~500m 월세 수익률(사이트 전월세 미수집)',
+          '보정 미반영: 역 직결·도보 거리, 주차(호실당 1대 이상 여부), 발코니·평면, 주상복합·브랜드, 분양가 포함 옵션, 계약금·중도금 조건, 층구간 차등(저층부 제외 여부는 별도 확인)',
+        ].map((t, i, a) => ({ text: t, options: { bullet: true, breakLine: i < a.length - 1 } })),
+        {
+          x: LX,
+          y: Math.min(1.45 + 0.27 * (body.length + 1) + 0.2, 5.3),
+          w: LW,
+          h: 1.6,
+          fontFace: F,
+          fontSize: 9,
+          color: MUTE,
+          margin: 0,
+          valign: 'top',
+          paraSpaceAfter: 4,
+          isTextBox: true,
+          fit: 'shrink',
+        },
+      );
+    }
     // 기준과 한계
     methodSlide(K0, [
       `조사 범위: 대상지 반경 ${radTxt} 안에서 최근 2년 거래가 있는 오피스텔 ${found.length}곳${radUsed > S.rad ? ` (선택 반경 ${radAsk}에서 3곳 미만이라 확대)` : ''}${cutN ? `, 가까운 30곳만 사용` : ''}`,
@@ -360,7 +503,9 @@ async function makeOffiReport(detail) {
       '면적·평당가는 전용면적 기준. 오피스텔은 전용률이 낮아(대개 50~60%대) 계약·공급면적 기준 평당가와 차이가 크고, 아파트 평당가와 직접 비교 불가',
       '호(실)수·층수·준공연도는 건축물대장(표제부) 업무시설 동 기준, 미확인 항목은 공란(준공연도는 실거래 신고값으로 보충)',
       '분양은 청약홈 오피스텔·도시형생활주택·민간임대·생활숙박시설 공고 기준, 위치는 공급위치 주소를 좌표로 변환한 값이라 실제와 다를 수 있음. 오피스텔 분양권 전매 실거래는 공개 자료가 없어 미포함',
-      '전월세·임대수익률, 인구·세대, 공급(착공·준공) 물량, 적정 분양가 검토는 미포함',
+      detail
+        ? '전월세·임대수익률, 공급(착공·준공) 물량은 미포함. 분양가 밴드는 오피스텔 확정 기준(분양 사례 1순위, 상단 +5%·하단 −7%)으로 산정했고 대상지 상품·주차·옵션·층구간은 미반영'
+        : '전월세·임대수익률, 인구·세대, 공급(착공·준공) 물량, 적정 분양가 검토는 미포함',
     ]);
     await pres.writeFile({
       fileName: `오피스텔 시장조사 ${detail ? '상세' : '기초'}자료_${d2.replace(/\s/g, '')}_${d3}_${today.replace(/\./g, '')}.pptx`,
