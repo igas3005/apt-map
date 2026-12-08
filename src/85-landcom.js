@@ -247,7 +247,7 @@ async function refreshLC(fit) {
   if (tok !== S.token) return;
   if (!codes.size) {
     LC.loading = false;
-    status('이 위치의 시군구를 확인하지 못했어요. (수도권·광역시만 지원)', true);
+    status('이 위치의 시군구를 확인하지 못했어요. (지원 지역: 수도권·광역시·충북·충남·경남)', true);
     renderLCList();
     return;
   }

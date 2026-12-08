@@ -10,7 +10,8 @@ const OBANDS = [
   { k: 'l', t: '60~85㎡ (주거형)', a: 60, b: 85 },
   { k: 'xl', t: '85㎡~ (아파트형)', a: 85, b: 1e9 },
 ];
-const OSIDO = Object.assign({ 26: '부산', 27: '대구', 29: '광주', 30: '대전', 31: '울산', 36: '세종' }, SIDO_OF);
+// 지원 시도: 수도권(SIDO_OF) + 광역시 + 지방 1차(충북·충남·경남). 실거래 단지 목록은 72-apt-dyn.js가 만든다.
+const OSIDO = Object.assign({ 26: '부산', 27: '대구', 29: '광주', 30: '대전', 31: '울산', 36: '세종', 43: '충북', 44: '충남', 48: '경남' }, SIDO_OF);
 const OFFI = new Map(),
   ODONE = new Set(),
   OPEND = new Map(),
@@ -195,7 +196,7 @@ async function refreshOffi(fit) {
   if (tok !== S.token) return;
   if (!codes.size) {
     OF.loading = false;
-    status('이 위치의 시군구를 확인하지 못했어요. (수도권·광역시만 지원)', true);
+    status('이 위치의 시군구를 확인하지 못했어요. (지원 지역: 수도권·광역시·충북·충남·경남)', true);
     renderOffiList();
     return;
   }

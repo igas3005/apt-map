@@ -39,7 +39,7 @@ async function refresh(fit) {
     const around = await regionsAround(S.center, S.rad + 500);
     if (tok !== S.token) return;
     if (!around.size) {
-      status('이 위치의 시군구를 확인하지 못했어요. (수도권·광역시만 지원)', true);
+      status('이 위치의 시군구를 확인하지 못했어요. (지원 지역: 수도권·광역시·충북·충남·경남)', true);
       return;
     }
     if (await ensureDynComplexes(around, tok)) {

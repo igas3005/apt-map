@@ -31,7 +31,7 @@ const LIVE = new Map(),
   IDX2 = new Map(),
   UNM = [], // UNM: 단지 목록에 매칭되지 않아 버려진 실거래
   STATIC = new Set(), // 정적 단지 목록(수도권)에 있는 시군구 코드
-  DYN = new Set(); // 실거래로 단지 목록을 새로 만든 시군구 코드(광역시)
+  DYN = new Set(); // 실거래로 단지 목록을 새로 만든 시군구 코드(광역시·지방)
 let KEY = loadKey('molit_key', 'molit');
 const nn = s =>
   String(s || '')
