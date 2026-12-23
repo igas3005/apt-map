@@ -4,6 +4,7 @@ const SM = { W: 1600, H: 706, MPP: 1.5, K: 2 }; // 논리 크기(px), 1px당 m, 
 const SM_HOSTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 const SM_CACHE = new Map(); // '위도,경도' -> OSM 자료. 한 곳이 수 MB라 최근 SM_KEEP개만 둔다
 const SM_KEEP = 3;
+const SM_WAITS = [0, 4000, 10000]; // 지도 자료 서버가 붐비면(502·504) 쉬었다가 다시 받는다
 let SM_MISS = false; // 지도 자료를 못 받아 입지현황 쪽을 뺐는지 (완료 문구에 알림)
 let SM_FILE = null; // 사용자가 고른 위치도 { data, w, h, sat, lat, lon, name }
 async function smFetch(c) {
@@ -21,7 +22,9 @@ async function smFetch(c) {
 async function smQuery(key, q, ms) {
   if (SM_CACHE.has(key)) return SM_CACHE.get(key);
   let last = null;
-  for (const h of SM_HOSTS) {
+  for (const [i, h] of SM_WAITS.flatMap(() => SM_HOSTS).entries()) {
+    const wait = i % SM_HOSTS.length ? 0 : SM_WAITS[i / SM_HOSTS.length];
+    if (wait) await sleep(wait);
     const ac = new AbortController(),
       to = setTimeout(() => ac.abort(), ms);
     try {
@@ -36,6 +39,7 @@ async function smQuery(key, q, ms) {
       throw new Error(j.remark || '자료 없음');
     } catch (e) {
       last = e;
+      if (e.name === 'AbortError') break; // 제한 시간을 다 쓴 경우는 더 기다리지 않는다
     } finally {
       clearTimeout(to);
     }
