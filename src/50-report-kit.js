@@ -458,7 +458,7 @@ function locationSlide(K, { mi, pts, salePts, noun, unit, josa, colName, listRef
   if (mi) sl.addImage({ data: mi.data, x: LX, y: 1.4, w: 8.05, h: 5.4 });
   sl.addText(
     mi && mi.tiles
-      ? `원형 번호: ${noun}(${listRef}와 동일), 주황 사각형 알파벳: 분양 단지`
+      ? `원형 번호: ${noun}(${listRef}와 동일), 주황 사각형 알파벳: 분양 단지. 점선은 대상지 반경 500m·1km, 번호가 겹치면 옆으로 옮겨 선으로 표시`
       : `배경지도 미수신으로 위치 관계만 표시. 원형 번호: ${noun}, 주황 사각형 알파벳: 분양 단지`,
     { x: LX, y: 6.82, w: 8.2, h: 0.16, fontFace: F, fontSize: 7.5, color: MUTE, margin: 0, isTextBox: true },
   );
@@ -773,57 +773,31 @@ async function addDetailSlides(K) {
   status('기초자료 준비 중… 입주예정 조회');
   await addSupplySlide(K, popRes);
 }
-// 표지: 왼쪽 제목·요약, 오른쪽 위치도(배경지도를 못 받으면 도형으로 대체). 흰 바탕, 하단 남색 띠
+// 표지: 왼쪽 남색 면에 제목·조사 개요, 오른쪽은 대상지 지도로 채움. info = [[항목, 내용], …]. 지도를 못 받으면 회청색 면만 둔다
 function coverSlide(K, mi, title, area, info) {
-  const { pres, F, FH, HB, NAVY, INK, MUTE, LINE, BG, ACC, today } = K;
-  const sl = pres.addSlide();
+  const { pres, F, FH, HB, NAVY, MUTE, BG, today } = K,
+    sl = pres.addSlide(),
+    R = pres.ShapeType.rect,
+    map = mi && mi.tiles && mi.cover,
+    txt = (t, x, y, w, h, o) => sl.addText(t, Object.assign({ x, y, w, h, fontFace: F, fontSize: 11, margin: 0, isTextBox: true, valign: 'top' }, o));
   sl.background = { color: 'FFFFFF' };
-  if (mi && mi.tiles) {
-    sl.addImage({ data: mi.data, x: 7.3, y: 0, w: 6.033, h: 6.85, sizing: { type: 'cover', w: 6.033, h: 6.85 } });
-  } else {
-    sl.addShape(pres.ShapeType.rect, { x: 7.3, y: 0, w: 6.033, h: 6.85, fill: { color: BG }, line: { color: BG, width: 0 } });
-    for (let k = 0; k < 4; k++)
-      sl.addShape(pres.ShapeType.ellipse, {
-        x: 8.2 + k * 0.45,
-        y: 1.35 + k * 0.45,
-        w: 4.6 - k * 0.9,
-        h: 4.6 - k * 0.9,
-        fill: { color: BG },
-        line: { color: LINE, width: 1 },
-      });
-  }
-  sl.addText('시장조사 보고서', { x: 0.6, y: 0.8, w: 6, h: 0.3, fontFace: F, fontSize: 13, color: MUTE, margin: 0, isTextBox: true });
-  sl.addShape(pres.ShapeType.rect, { x: 0.6, y: 1.2, w: 6.4, h: 0.035, fill: { color: NAVY }, line: { color: NAVY, width: 0 } });
-  sl.addText(title, {
-    x: 0.6,
-    y: 1.65,
-    w: 6.5,
-    h: 1.9,
-    fontFace: FH,
-    bold: HB,
-    fontSize: 34,
-    color: NAVY,
-    margin: 0,
-    valign: 'top',
-    isTextBox: true,
-    paraSpaceAfter: 2,
+  const PW = 4.95,
+    TX = 0.6,
+    TW = PW - 1.1;
+  if (map) sl.addImage({ data: mi.cover, x: PW, y: 0, w: 8.383, h: 7.5, altText: '대상지 위치도' });
+  else sl.addShape(R, { x: PW, y: 0, w: 8.383, h: 7.5, fill: { color: BG }, line: { color: BG, width: 0 } });
+  sl.addShape(R, { x: 0, y: 0, w: PW, h: 7.5, fill: { color: NAVY }, line: { color: NAVY, width: 0 } });
+  txt('시장조사 보고서', TX, 0.7, TW, 0.25, { fontSize: 11, color: 'B9C6DC' });
+  txt(title, TX, 1.55, TW, 1.3, { fontFace: FH, bold: HB, fontSize: 28, color: 'FFFFFF' });
+  txt(area, TX, 3.0, TW, 0.35, { fontSize: 14, color: 'DCE4F0' });
+  const y0 = 6.55 - info.length * 0.55;
+  info.forEach(([k, v], i) => {
+    const y = y0 + i * 0.55;
+    sl.addShape(pres.ShapeType.line, { x: TX, y, w: TW, h: 0, line: { color: '4A5F87', width: 0.75 } });
+    txt(k, TX, y, 0.85, 0.55, { fontSize: 9.5, color: 'B9C6DC', valign: 'middle' });
+    txt(v, TX + 0.9, y, TW - 0.9, 0.55, { fontSize: 9.5, color: 'FFFFFF', valign: 'middle' });
   });
-  sl.addText(area, { x: 0.6, y: 3.75, w: 6.5, h: 0.45, fontFace: FH, fontSize: 16, color: INK, margin: 0, isTextBox: true });
-  sl.addShape(pres.ShapeType.rect, { x: 0.6, y: 4.45, w: 6.4, h: 1.85, fill: { color: BG }, line: { color: LINE, width: 0.75 } });
-  sl.addText(info, {
-    x: 0.85,
-    y: 4.55,
-    w: 5.95,
-    h: 1.65,
-    fontFace: F,
-    fontSize: 10.5,
-    color: INK,
-    margin: 0,
-    isTextBox: true,
-    valign: 'middle',
-    paraSpaceAfter: 4,
-  });
-  sl.addShape(pres.ShapeType.rect, { x: 0, y: 6.85, w: 13.333, h: 0.65, fill: { color: NAVY }, line: { color: NAVY, width: 0 } });
-  sl.addText('시장조사 보고서', { x: 0.6, y: 6.85, w: 6, h: 0.65, fontFace: FH, bold: HB, fontSize: 13, color: 'FFFFFF', margin: 0, valign: 'middle', isTextBox: true });
-  sl.addText(today, { x: 8.3, y: 6.85, w: 4.4, h: 0.65, fontFace: F, fontSize: 12, color: 'FFFFFF', align: 'right', margin: 0, valign: 'middle', isTextBox: true });
+  sl.addShape(pres.ShapeType.line, { x: TX, y: 6.55, w: TW, h: 0, line: { color: '4A5F87', width: 0.75 } });
+  txt(today, TX, 6.8, TW, 0.25, { fontSize: 10.5, color: 'DCE4F0' });
+  if (map) txt('지도 © OpenStreetMap', 11.75, 7.2, 1.45, 0.2, { fontSize: 7, color: MUTE, align: 'center', valign: 'middle', fill: { color: 'FFFFFF' } });
 }

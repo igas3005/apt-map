@@ -150,19 +150,22 @@ async function makeReport(detail) {
     status('기초자료 준비 중… 위치도 작성');
     const mapPts = pick.slice(0, 30),
       salePts = sales.slice(0, 8),
-      mi = await mapImage(
+      mi = await reportMaps(
         S.center,
         mapPts.map(r => ({ lat: r.c.lat, lon: r.c.lon })),
-        1640,
-        1100,
         salePts.map(x => ({ lat: x.lat, lon: x.lon })),
+        OSIDO[code5.slice(0, 2)],
       );
     coverSlide(
       K0,
       mi,
-      '공동주택\n시장조사 기초자료',
+      `공동주택\n시장조사 ${detail ? '상세자료' : '기초자료'}`,
       area,
-      `대상지  ${S.center.label || area}\n조사 범위  반경 ${radTxt} 아파트 ${cand.length}개 단지 중 ${pick.length}개 (${tier}${tierNote})\n주변 분양  ${sales.length}건`,
+      [
+        ['대상지', S.center.label || area],
+        ['조사 범위', `반경 ${radTxt} 아파트 ${cand.length}개 단지 중 ${pick.length}개\n(${tier}${tierNote})`],
+        ['주변 분양', `${sales.length}건`],
+      ],
     );
     let sl;
 
