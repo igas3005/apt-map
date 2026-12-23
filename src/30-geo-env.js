@@ -11,18 +11,49 @@ const SILVC = new Map(),
   SALEX = new Map();
 const GEO = {}; // 주소(또는 sale|주소|단지명) -> [위도, 경도(, 개략 여부)]
 const GEOC = kvCache('geo', GEO, () => 180 * DAY, 30000);
-let XOV = [],
-  xsel = null;
+const XOV = [];
+let xsel = null;
 const X = { silv: [], err: [] };
+// 카카오 조회 한 번: 결과 배열, 없으면 null, 서버 오류·무응답이면 두 번 더 해 보고 undefined.
+// '없음'과 '실패'를 나눠야, 잠깐 끊긴 것이 '위치 없음'으로 굳지 않는다.
+async function kakaoAsk(call) {
+  const St = kakao.maps.services.Status;
+  for (const wait of [0, 500, 1500]) {
+    if (wait) await sleep(wait);
+    const [r, st] = await new Promise(res => {
+      const to = setTimeout(() => res([null, St.ERROR]), 10000);
+      call((r, st) => {
+        clearTimeout(to);
+        res([r, st]);
+      });
+    });
+    if (st === St.OK) return r || [];
+    if (st === St.ZERO_RESULT) return null;
+  }
+  return undefined;
+}
+// 좌표 → 법정동 정보 (없으면 null, 조회 실패면 undefined)
+async function regionB(lat, lon) {
+  const r = await kakaoAsk(cb => geocoder.coord2RegionCode(lon, lat, cb));
+  return r ? r.find(x => x.region_type === 'B') || null : r;
+}
+// 주소 → [위도, 경도] (없으면 null, 조회 실패면 undefined). 같은 주소를 동시에 찾으면 한 번만 조회한다
+const GPEND = new Map();
 function geocodeAddr(addr) {
   if (GEO[addr]) return Promise.resolve(GEO[addr]);
-  return new Promise(res =>
-    geocoder.addressSearch(addr, (r, st) => {
-      const v = st === kakao.maps.services.Status.OK && r[0] ? [+r[0].y, +r[0].x] : null;
-      if (v) GEOC.put(addr, v);
-      res(v);
-    }),
-  );
+  if (!GPEND.has(addr))
+    GPEND.set(
+      addr,
+      kakaoAsk(cb => geocoder.addressSearch(addr, cb))
+        .then(r => {
+          if (!r) return r;
+          const v = r[0] ? [+r[0].y, +r[0].x] : null;
+          if (v) GEOC.put(addr, v);
+          return v;
+        })
+        .finally(() => GPEND.delete(addr)),
+    );
+  return GPEND.get(addr);
 }
 async function geocodeLoose(addr) {
   // 공급위치가 '지구명 블록(경기도 ○○시 ○○동 646-2 일원)'처럼 괄호 안에 지번 주소가 있으면 그 주소부터 찾는다
@@ -46,15 +77,11 @@ async function geocodeLoose(addr) {
 }
 // 분양 단지 위치: 주소 → 단지명 → 지구명 → 동 순으로 찾는다. 공공택지('○○지구 내 A-6블록')나 주소가 어긋난 공고는 주소만으로 못 찾는다.
 // 반환 [lat, lon, approx]: approx=true면 지구·동 중심 정도의 개략 위치.
-function kwSearch(q, cityTok) {
-  return new Promise(res => {
-    if (!places) return res(null);
-    places.keywordSearch(q, (r, st) => {
-      if (st !== kakao.maps.services.Status.OK) return res(null);
-      const h = r.find(x => !cityTok || String(x.address_name || '').includes(cityTok));
-      res(h ? [+h.y, +h.x] : null);
-    });
-  });
+async function kwSearch(q, cityTok) {
+  if (!places) return null;
+  const r = await kakaoAsk(cb => places.keywordSearch(q, cb)),
+    h = r && r.find(x => !cityTok || String(x.address_name || '').includes(cityTok));
+  return h ? [+h.y, +h.x] : null;
 }
 // 입지환경: 카카오 로컬 검색으로 대상지 주변 시설까지의 거리·개수를 모은다 (직선거리 기준)
 function kakaoNear(kind, c, radius, filt) {
@@ -109,7 +136,7 @@ async function locEnv(c) {
   return { sub, el, mi, hi, aca, kid, mart, dept, hosp, park };
 }
 const walkMin = d => Math.max(1, Math.round(d / 80)),
-  dm = d => (d < 1000 ? Math.round(d) + 'm' : (d / 1000).toFixed(1) + 'km');
+  dm = distTxt;
 function envRows(env) {
   // [구분, 시설, 이름, 거리, 도보] 목록과 제목 문장을 만든다
   const nearest = (r, k, grp, lab, rad) => {

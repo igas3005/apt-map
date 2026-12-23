@@ -49,7 +49,7 @@ const LCD = { land: new Map(), nrg: new Map() }, // 필지 키(시군구코드|�
   LCDONG = new Map(), // 법정동 중심 좌표 캐시 (시군구코드|읍면동)
   LCDONE = new Set(),
   LCPEND = new Map();
-const LC = { list: [], zt: [], sum: new Map(), sel: null, ov: [], loading: false, opt: { land: 'excl', nrg: 'col' }, zone: '', tz: '', zoneOpen: false, vw: null };
+const LC = { list: [], zt: [], sum: new Map(), sel: null, ov: [], loading: false, opt: { land: 'excl', nrg: 'col' }, zone: '', tz: '', zoneOpen: false, vw: null, cull: false };
 // 용도지역 필터 값: '' 전체 / '주거' 등 대분류(포함 여부) / 'z:제2종일반주거' 세부(일치) / 'tz' 대상지와 같은 용도지역
 const LC_ZONES = [['', '전체 용도지역'], ['주거', '주거지역'], ['상업', '상업지역'], ['공업', '공업지역'], ['녹지', '녹지지역'], ['관리', '관리지역'], ['농림', '농림지역'], ['자연환경', '자연환경보전지역']];
 const zn = z => String(z || '').replace(/\s+/g, '').replace(/지역$/, ''); // '제2종일반주거지역' → '제2종일반주거'
@@ -115,8 +115,8 @@ async function lcMonth(kind, f, ym) {
   for (const r of await cachedMonth(kind, f, ym, () => lcRows(kind, f, ym))) {
     const t =
       kind === 'land'
-        ? { jibun: r[1], kind: r[2], zone: r[3], ymd: r[4], area: r[5], amt: r[6], share: r[7] }
-        : { jibun: r[1], btype: r[2], kind: r[3], zone: r[4], ymd: r[5], bArea: r[6], pArea: r[7], floor: r[8], amt: r[9], share: r[10], by: r[11] };
+        ? { jibun: r[1], kind: intern(r[2]), zone: intern(r[3]), ymd: r[4], area: r[5], amt: r[6], share: r[7] }
+        : { jibun: r[1], btype: intern(r[2]), kind: intern(r[3]), zone: intern(r[4]), ymd: r[5], bArea: r[6], pArea: r[7], floor: r[8], amt: r[9], share: r[10], by: r[11] };
     const umd = r[0],
       sgg = kind === 'land' ? r[8] : r[12],
       masked = !t.jibun || /\*/.test(t.jibun),
@@ -136,18 +136,7 @@ const ensureLC = (kind, codes, months) =>
     run: (f, ym) => lcMonth(kind, f, ym),
     progress: (n, tot) => status(`${LC_KIND[kind].name} 실거래 조회 중… ${n}/${tot}${tot > 60 ? ' (처음 한 번만 오래 걸려요)' : ''}`),
   });
-function lcErrText(e) {
-  const k = lcKind();
-  if (e.kind === 'net')
-    return '브라우저에서 국토부 API에 접속하지 못했어요. 브라우저 보안 정책(CORS)이나 사내 네트워크 차단일 수 있어요. 이 문구를 그대로 알려 주세요.';
-  if (e.kind === 'key')
-    return `${k.name} 실거래 조회 권한 오류예요 (${e.msg || ''}). 공공데이터포털에서 「${k.apiName}」 활용신청이 승인됐는지 확인하세요. 승인 직후에는 반영에 시간이 걸릴 수 있어요.`;
-  if (e.kind === 'quota') return `오늘 「${k.apiName}」 호출 한도를 넘었어요 (${e.msg || ''}). 내일 다시 검색하거나, 조회 기간을 줄여 보세요. 이미 받은 달은 저장돼 있어 다음엔 덜 불러요.`;
-  if (e.retry)
-    return `국토부 ${k.name} 실거래 서버가 응답을 못 했어요 (${e.msg || ''}). 인증키·활용신청은 정상이에요. 국토부 서버는 밤늦게 자주 멈춰요. 낮에 한 번 본 지역은 저장본으로 보여 주지만, 이 지역은 아직 저장본이 없어요. 내일 다시 검색해 보세요.`;
-  if (/429/.test(e.msg || '')) return '국토부 API가 요청이 너무 많다며 거절했어요 (HTTP 429). 잠시 뒤 다시 검색해 보세요.';
-  return `${k.name} 실거래 조회 오류: ${e.msg || '알 수 없음'} — 이 문구를 그대로 알려 주세요.`;
-}
+const lcErrText = e => rtErrText(lcKind().name, lcKind().apiName, e);
 
 // 평당가 기준: 토지는 거래면적, 상가 집합은 건물(전용)면적, 상가 일반은 대지면적
 function lcBasis(t) {
@@ -197,7 +186,10 @@ async function locateLC(kind, codes, tok) {
   await pool([...umds.keys()], 4, async k => {
     if (tok !== S.token) return;
     const list = umds.get(k);
-    if (!LCDONG.has(k)) LCDONG.set(k, await geocodeAddr((lcBase(list[0]) + ' ' + list[0].umd).replace(/\s+/g, ' ').trim()));
+    if (!LCDONG.has(k)) {
+      const v = await geocodeAddr((lcBase(list[0]) + ' ' + list[0].umd).replace(/\s+/g, ' ').trim());
+      if (v !== undefined) LCDONG.set(k, v); // 조회 실패는 기억하지 않는다
+    }
     const p = LCDONG.get(k);
     if (!p || hav(S.center.lat, S.center.lon, p[0], p[1]) <= S.rad + 3000) near.push(...list);
   });
@@ -329,39 +321,38 @@ function recomputeLC() {
   renderLCPins();
   if (LC.sel) renderLCDetail();
 }
-function clearLCPins() {
-  LC.ov.forEach(o => o.setMap(null));
-  LC.ov = [];
-}
+// 핀이 많으면(LC_PIN_MAX 초과) 화면에 보이는 곳만, 그래도 많으면 대상지에서 가까운 순으로 찍는다 (지도를 옮기면 다시 찍음: 99-init.js idle)
+const LC_PIN_MAX = 300,
+  LC_LIST_MAX = 300;
 function renderLCPins() {
-  clearLCPins();
+  clearPins(LC.ov);
+  LC.cull = false;
   if (!map || !isLC()) return;
-  for (const it of LC.list) {
+  // 지금 조건(지목·용도·지분 등)에 맞는 거래가 없는 곳은 표시하지 않는다
+  let items = LC.list.filter(it => LC.sum.get(it.g.key) || LC.sel === it.g.key);
+  if (items.length > LC_PIN_MAX) {
+    LC.cull = true;
+    const b = map.getBounds();
+    items = items
+      .filter(it => LC.sel === it.g.key || b.contain(new kakao.maps.LatLng(it.g.p[0], it.g.p[1])))
+      .sort((x, y) => (LC.sel === y.g.key) - (LC.sel === x.g.key) || x.d - y.d)
+      .slice(0, LC_PIN_MAX);
+  }
+  for (const it of items) {
     const g = it.g,
       s = LC.sum.get(g.key),
-      sel = LC.sel === g.key,
-      el = document.createElement('div');
-    if (!s && !sel) continue; // 지금 조건(지목·용도·지분 등)에 맞는 거래가 없는 곳은 표시하지 않는다
-    el.className = 'pin lpin ' + S.asset + (s ? '' : ' none') + (sel ? ' sel' : '') + (g.masked ? ' approx' : '') + (g.est ? ' est' : '');
-    el.innerHTML = (s ? `<small>${s.n}건 · 평당</small><b>${eok(s.med)}</b>` : '<small>조건 거래없음</small><b>-</b>') + `<i class="nm">${esc(lcName(g))} · ${lcDist(it.d)}</i>`;
-    el.title = lcName(g) + ' · 대상지에서 ' + lcDist(it.d);
-    el.addEventListener('click', e => {
-      e.stopPropagation();
-      openLC(g.key, false);
+      sel = LC.sel === g.key;
+    addPin(LC.ov, {
+      lat: g.p[0],
+      lon: g.p[1],
+      cls: 'pin lpin ' + S.asset + (s ? '' : ' none') + (sel ? ' sel' : '') + (g.masked ? ' approx' : '') + (g.est ? ' est' : ''),
+      html: (s ? `<small>${s.n}건 · 평당</small><b>${eok(s.med)}</b>` : '<small>조건 거래없음</small><b>-</b>') + `<i class="nm">${esc(lcName(g))} · ${distTxt2(it.d)}</i>`,
+      title: lcName(g) + ' · 대상지에서 ' + distTxt2(it.d),
+      z: sel ? 20 : 2,
+      onClick: () => openLC(g.key, false),
     });
-    const ov = new kakao.maps.CustomOverlay({
-      position: new kakao.maps.LatLng(g.p[0], g.p[1]),
-      content: el,
-      xAnchor: 0.12,
-      yAnchor: 1,
-      zIndex: sel ? 20 : 2,
-      clickable: true,
-    });
-    ov.setMap(map);
-    LC.ov.push(ov);
   }
 }
-const lcDist = d => (d < 1000 ? Math.round(d) + 'm' : (d / 1000).toFixed(2) + 'km');
 const lcName = g => (g.masked ? g.umd + ' (지번 비공개)' : g.umd + ' ' + g.jibun + (g.est ? ' (추정)' : ''));
 const yrsTxt = () => (S.months % 12 ? S.months + '개월' : S.months / 12 + '년');
 function lcFilterTxt() {
@@ -378,7 +369,9 @@ function renderLCList() {
   }
   const shown = LC.list.filter(it => LC.sum.get(it.g.key) || LC.sel === it.g.key),
     n = shown.length;
-  let h = `<div class="lh"><b>${esc(S.center.label || '선택한 위치')}</b> 반경 ${S.rad >= 1000 ? S.rad / 1000 + 'km' : S.rad + 'm'} · ${n}곳<br><small>${esc(lcFilterTxt())}</small>${n ? '<button id="lcxl" class="pri" style="float:right;margin-top:-30px;padding:5px 10px;font-size:12px">엑셀 내려받기</button>' : ''}</div>`;
+  let h = `<div class="lh"><b>${esc(S.center.label || '선택한 위치')}</b> 반경 ${radiusTxt(S.rad)} · ${n}곳<br><small>${esc(lcFilterTxt())}</small>${n ? '<button id="lcxl" class="pri" style="float:right;margin-top:-30px;padding:5px 10px;font-size:12px">엑셀 내려받기</button>' : ''}</div>`;
+  if (n > LC_LIST_MAX)
+    h += `<div class="note" style="margin:8px 14px">목록은 앞의 ${LC_LIST_MAX}곳, 지도는 화면에 보이는 곳 중 가까운 ${LC_PIN_MAX}곳까지 표시해요. 엑셀에는 ${n.toLocaleString('ko-KR')}곳이 모두 들어가요.</div>`;
   const v = LC.vw || {};
   if (!LC.loading && !VWERR.msg && (v.fail || v.jfail))
     h += `<div class="note" style="margin:8px 14px">${vwFailTxt(v)} <button id="vwretry">브이월드 다시 시도</button></div>`;
@@ -392,11 +385,12 @@ function renderLCList() {
   }
   if (!n) h += `<div class="empty">${LC.loading ? '거래를 모으는 중이에요…' : '이 반경에서 조건에 맞는 거래가 없어요.<br>반경·기간·필터를 바꿔 보세요.'}</div>`;
   h += shown
+    .slice(0, LC_LIST_MAX)
     .map(it => {
       const g = it.g,
         s = LC.sum.get(g.key);
       const px = s ? `<div class="px"><b>${eok(s.med)}</b><small>평당 · ${s.n}건</small></div>` : '<div class="px"><small>조건 거래 없음</small></div>';
-      return `<div class="item${LC.sel === g.key ? ' sel' : ''}" data-lid="${esc(g.key)}"><div class="n"><div class="nm">${esc(lcName(g))}</div><div class="ad">${esc(g.sgg)} · 대상지에서 ${g.masked ? '동 중심까지 ' : ''}${lcDist(it.d)}</div></div>${px}</div>`;
+      return `<div class="item${LC.sel === g.key ? ' sel' : ''}" data-lid="${esc(g.key)}"><div class="n"><div class="nm">${esc(lcName(g))}</div><div class="ad">${esc(g.sgg)} · 대상지에서 ${g.masked ? '동 중심까지 ' : ''}${distTxt2(it.d)}</div></div>${px}</div>`;
     })
     .join('');
   h += `<div class="note" style="margin:10px 14px">지번이 공개된 거래는 해당 지번의 위치에, 지번이 가려진 거래(예: 1**)는 법정동 단위로 묶어 동 중심에 표시해요. 토지는 브이월드 키가 있으면, 상가 통건물은 건축물대장과 면적을 대조해 가려진 지번을 (추정)으로 찍어요. 반경 안에 있는 곳만 보여요. 위치는 지번 주소를 지도 검색으로 변환한 값이라 실제 필지와 조금 다를 수 있어요.</div>`;
@@ -463,7 +457,7 @@ function renderLCDetail() {
     s = lcSum(g),
     allN = g.trades.filter(t => t.ymd >= cutoff()).length,
     it = LC.list.find(i => i.g === g);
-  let h = `<button class="x" id="dx">닫기</button><h2>${esc(lcName(g))}</h2><div class="ad">${esc(g.sgg)} · ${esc(lcKind().name)} · <b>대상지에서 ${g.masked ? '동 중심까지 ' : ''}${it ? lcDist(it.d) : '-'}</b><br>${esc(lcFilterTxt())}<br>${g.masked ? '지번이 가려진 거래를 동 단위로 묶은 값 · ' : ''}최근 ${yrsTxt()} 전체 거래 ${allN}건 중 조건에 맞는 거래 ${s ? s.n : 0}건</div>`;
+  let h = `<button class="x" id="dx">닫기</button><h2>${esc(lcName(g))}</h2><div class="ad">${esc(g.sgg)} · ${esc(lcKind().name)} · <b>대상지에서 ${g.masked ? '동 중심까지 ' : ''}${it ? distTxt2(it.d) : '-'}</b><br>${esc(lcFilterTxt())}<br>${g.masked ? '지번이 가려진 거래를 동 단위로 묶은 값 · ' : ''}최근 ${yrsTxt()} 전체 거래 ${allN}건 중 조건에 맞는 거래 ${s ? s.n : 0}건</div>`;
   if (!s) h += '<div class="note">조건에 맞는 거래가 없어요. 위쪽 지목·용도·유형 필터나 기간을 바꿔 보세요.</div>';
   else {
     h += `<div class="kv"><div><small>중위 평당가</small><b>${nf(s.med)}만</b></div><div><small>최고</small><b>${nf(Math.max(...s.u))}만</b></div><div><small>최저</small><b>${nf(Math.min(...s.u))}만</b></div></div>`;
@@ -567,6 +561,8 @@ function setupLCControls(a) {
   }
   const tabs = document.querySelector('.tabs');
   if (tabs) tabs.style.display = lc ? 'none' : '';
+  // 세대수·준공 필터는 아파트 목록에만 쓰이므로 다른 유형에서는 숨긴다
+  for (const id of ['hh', 'age']) $('#' + id).closest('label').style.display = a === 'apt' ? '' : 'none';
   const mt = $('#metric');
   if (mt) mt.closest('label').style.display = lc ? 'none' : '';
 }

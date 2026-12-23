@@ -7,14 +7,42 @@ const BLDC = kvCache('bld', BLD, v => (v ? 180 : 30) * DAY, 30000); // 찾은 �
 const BY = new Map();
 let bldErr = null;
 const bkey = c => c.code + '|' + c.umd + '|' + c.jibun;
-function regionCode(c) {
-  return new Promise(res =>
-    geocoder.coord2RegionCode(c.lon, c.lat, (r, st) => {
-      if (st !== kakao.maps.services.Status.OK) return res(null);
-      const b = r.find(x => x.region_type === 'B');
-      res(b && b.code ? String(b.code) : null);
-    }),
-  );
+async function regionCode(c) {
+  const b = await regionB(c.lat, c.lon);
+  if (b === undefined) throw { kind: 'geo', msg: '카카오 지도 응답 없음' }; // '못 찾음'으로 30일 저장되지 않게 구분한다
+  return b && b.code ? String(b.code) : null;
+}
+// 새 조회를 시작할 때: 권한 문제가 아닌 일시 오류는 풀고 다시 시도한다 (예전에는 한 번 끊기면 새로고침 전까지 세대수가 안 나왔다)
+function bldReset() {
+  if (bldErr && bldErr.kind !== 'key') bldErr = null;
+  if (kaptErr && kaptErr.kind !== 'key') kaptErr = null;
+}
+const bldFail = e => {
+  if (e.kind === 'key' || e.kind === 'net' || e.kind === 'quota') bldErr = e;
+};
+const bldErrText = what =>
+  bldErr.kind === 'key'
+    ? `${what}(건축물대장) 조회가 거절됐어요 (${bldErr.msg || ''}). 활용신청 승인이 아직 반영되지 않았을 수 있어요. 잠시 뒤 새로고침해 보세요.`
+    : bldErr.kind === 'quota'
+      ? `오늘 건축물대장 조회 한도를 넘어 ${what}가 일부 비어 있어요. 내일 다시 보면 채워져요.`
+      : `${what}(건축물대장) API에 접속하지 못했어요. 이 문구를 그대로 알려 주세요.`;
+// 목록의 건물 정보를 4건씩 채운다 (아파트·오피스텔 공통). onStep: 0.5초마다와 끝에 부르는 화면 갱신
+async function fillBldLive(todo, keyOf, fetchOne, tok, onStep) {
+  let last = Date.now();
+  await pool(todo, 4, async x => {
+    if (tok !== S.token || bldErr) return;
+    try {
+      const v = await fetchOne(x);
+      BLDC.put(keyOf(x), v, v && v.temp);
+    } catch (e) {
+      bldFail(e);
+    }
+    if (tok === S.token && Date.now() - last > 500) {
+      last = Date.now();
+      onStep();
+    }
+  });
+  if (tok === S.token) onStep();
 }
 // --- K-apt(공동주택관리정보시스템): 단지 단위 세대수·동수·최고층·지하층. 있으면 이쪽을 우선한다. ---
 // 서비스 버전이 계정·시기에 따라 달라 후보를 차례로 시도하고, 성공한 주소를 기억한다.
@@ -129,15 +157,20 @@ async function fetchKapt(c, rc) {
 async function fetchBld(c) {
   const rc = await regionCode(c);
   if (!rc || rc.length < 10) return 0;
+  let failed = !!kaptErr;
   if (!kaptErr) {
     try {
       const k = await fetchKapt(c, rc);
       if (k) return k;
     } catch (e) {
       kaptErr = e;
+      failed = true;
     }
   }
-  return fetchLedger(c, rc);
+  const v = await fetchLedger(c, rc);
+  // K-apt가 일시 실패해 건축물대장으로 대신한 값은 저장하지 않는다 (전용률이 없는 값이 180일 남아 PPT 평당가가 추정치로 굳는 것을 막음)
+  if (v && failed && kaptErr && kaptErr.kind !== 'key') v.temp = true;
+  return v;
 }
 async function fetchLedger(c, rc, purp) {
   const m = c.jibun.match(/^(산)?(\d+)(?:-(\d+))?$/);
@@ -183,44 +216,17 @@ async function fetchLedger(c, rc, purp) {
   ]; // 지하층은 지하주차장 등 세대 없는 동·부속건축물까지 포함해 최댓값
 }
 async function loadBld(tok) {
-  if (!KEY || bldErr || !geocoder) return;
+  if (!KEY || bldErr || !geocoder || S.asset !== 'apt') return;
   const filtering = !!(S.hhMax || S.ageMax); // 필터가 켜져 있으면 반경 안 전체(최대 400개)의 세대수·준공연도를 확인
   const todo = (filtering ? S.base : S.list)
     .slice(0, filtering ? 400 : 80)
     .map(i => C[i.id])
     .filter(c => BLD[bkey(c)] === undefined);
   if (!todo.length) return;
-  let k = 0,
-    last = 0;
-  const worker = async () => {
-    while (k < todo.length && tok === S.token && !bldErr) {
-      const c = todo[k++];
-      try {
-        BLDC.put(bkey(c), await fetchBld(c));
-      } catch (e) {
-        if (e.kind === 'key' || e.kind === 'net') bldErr = e;
-      }
-      if (tok === S.token && Date.now() - last > 500) {
-        last = Date.now();
-        if (filtering) recompute();
-        else renderList();
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: 4 }, worker));
+  await fillBldLive(todo, bkey, fetchBld, tok, () => (filtering ? recompute() : renderList()));
   if (tok !== S.token) return;
-  if (filtering) recompute();
-  else renderList();
   if (S.sel != null) renderDetail();
-  if (bldErr && !S.liveErr)
-    status(
-      bldErr.kind === 'key'
-        ? '세대수·층수(건축물대장) 조회가 거절됐어요 (' +
-            (bldErr.msg || '') +
-            '). 활용신청 승인이 아직 반영되지 않았을 수 있어요. 잠시 뒤 새로고침해 보세요.'
-        : '세대수·층수(건축물대장) API에 접속하지 못했어요. 이 문구를 그대로 알려 주세요.',
-      true,
-    );
+  if (bldErr && !S.liveErr) status(bldErrText('세대수·층수'), true);
 }
 function infoLine(c) {
   const b = BLD[bkey(c)],

@@ -17,11 +17,11 @@ async function makeOffiReport(detail) {
     for (const R of steps) {
       // 비교 오피스텔이 3곳 미만이면 반경을 넓힌다 (최대 3km)
       radUsed = R;
-      status(`오피스텔 기초자료 준비 중… 반경 ${radiusTxt(R)} 실거래 조회`);
+      reportStep(`오피스텔 기초자료 준비 중… 반경 ${radiusTxt(R)} 실거래 조회`);
       const codes = await regionsAround(S.center, R),
         err = await ensureOffi(codes, 24);
       if (err) throw new Error(offiErrText(err));
-      status(`오피스텔 기초자료 준비 중… 반경 ${radiusTxt(R)} 위치 확인`);
+      reportStep(`오피스텔 기초자료 준비 중… 반경 ${radiusTxt(R)} 위치 확인`);
       found = (await locateOffi(codes, tok, cut2, R)).out.filter(i => passYear(i.g));
       if (tok !== S.token) throw new Error('다른 검색이 시작돼 만들기를 멈췄어요. 다시 눌러 주세요.');
       if (found.length >= 3) break;
@@ -34,10 +34,7 @@ async function makeOffiReport(detail) {
     await fillBld(
       pick.map(r => r.g).filter(g => BLD[obkey(g)] === undefined),
       obkey,
-      async g => {
-        const rc = await regionCode({ lat: g.p[0], lon: g.p[1] });
-        return rc && rc.length >= 10 ? await fetchLedger(g, rc, '업무') : 0;
-      },
+      fetchOffiBld,
       '오피스텔 기초자료 준비 중… 건물 정보(호수·층수)',
     );
     const rows = pick.map(it => {
@@ -58,7 +55,7 @@ async function makeOffiReport(detail) {
       };
     });
     // 주변 분양 (청약홈 오피스텔·도시형·생활숙박): 최근 2년, 반경 3km 이내 → 없으면 같은 시·군 가까운 순 3건
-    status('오피스텔 기초자료 준비 중… 주변 분양 단지 확인');
+    reportStep('오피스텔 기초자료 준비 중… 주변 분양 단지 확인');
     const {
       sales,
       note: saleNote,
@@ -66,8 +63,8 @@ async function makeOffiReport(detail) {
       noGeo,
       RTxt: saleRTxt,
     } = await nearbySales(OSIDO[code5.slice(0, 2)] || d1.slice(0, 2), d2.split(' ')[0], cut2, radUsed);
-    status('오피스텔 기초자료 준비 중… PPT 작성');
-    await loadScript('https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js');
+    reportStep('오피스텔 기초자료 준비 중… PPT 작성');
+    await loadPptLib();
     const pres = new PptxGenJS();
     pres.layout = 'LAYOUT_WIDE';
     pres.title = detail ? '오피스텔 시장조사 상세자료' : '오피스텔 시장조사 기초자료';
@@ -99,7 +96,7 @@ async function makeOffiReport(detail) {
       return { type: b.k, cnt: b.v.length, med: med(am), max: Math.max(...am), min: Math.min(...am), ppy: med(b.v.map(ppy)) };
     };
     // 표지
-    status('오피스텔 기초자료 준비 중… 위치도 작성');
+    reportStep('오피스텔 기초자료 준비 중… 위치도 작성');
     const mapPts = rows.slice(0, 30),
       salePts = sales.slice(0, 8),
       mi = await reportMaps(
@@ -270,8 +267,7 @@ async function makeOffiReport(detail) {
         pp = '-',
         cr = '-';
       try {
-        await saleExtra(rid, true);
-        const [mdl, cmp] = await SALEX.get(rid);
+        const [mdl, cmp] = await saleData(rid, true);
         if (Array.isArray(mdl) && mdl.length && mdl[0].LTTOT_TOP_AMOUNT !== undefined) {
           const m0 = mdl.slice().sort((a, b) => (+b.SUPLY_HSHLDCO || 0) - (+a.SUPLY_HSHLDCO || 0))[0],
             amt = +String(m0.LTTOT_TOP_AMOUNT).replace(/,/g, ''),
@@ -509,6 +505,7 @@ async function makeOffiReport(detail) {
         ? '전월세·임대수익률, 공급(착공·준공) 물량은 미포함. 분양가 밴드는 오피스텔 확정 기준(분양 사례 1순위, 상단 +5%·하단 −7%)으로 산정했고 대상지 상품·주차·옵션·층구간은 미반영'
         : '전월세·임대수익률, 인구·세대, 공급(착공·준공) 물량, 적정 분양가 검토는 미포함',
     ]);
+    reportStep('오피스텔 기초자료 준비 중… 파일 저장');
     await pres.writeFile({
       fileName: `오피스텔 시장조사 ${detail ? '상세' : '기초'}자료_${d2.replace(/\s/g, '')}_${d3}_${today.replace(/\./g, '')}.pptx`,
     });
@@ -517,5 +514,7 @@ async function makeOffiReport(detail) {
     status('오피스텔 ' + (detail ? '상세' : '기초') + '자료 PPT를 만들지 못했어요: ' + (e.message || e.msg || e), true);
   }
   reportBtns(true);
-  recomputeOffi();
+  // 만드는 동안 유형을 바꿨으면 그 유형 화면을, 목록 조회가 끊겼으면 다시 조회한다
+  if (S.asset === 'offi' && OF.loading) refresh(false);
+  else recompute();
 }

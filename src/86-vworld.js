@@ -19,17 +19,20 @@ const vwJm = k => {
 };
 // ---- 공통 호출 도구 ----
 // JSONP: 응답이 늦거나 끊기면 ms 뒤 실패로 본다 (to: 시간 초과, net: 접속 실패 — 둘 다 다시 시도 대상)
+const NOOP = () => {};
 function jsonp(url, ms, label) {
   return new Promise((res, rej) => {
     const cb = 'vwcb' + ++VWN,
       s = document.createElement('script');
-    const done = () => {
+    const done = late => {
       clearTimeout(t);
-      window[cb] = () => {}; // 시간 초과 뒤 늦게 도착한 응답은 버린다
       s.remove();
+      if (!late) return void delete window[cb];
+      window[cb] = NOOP; // 시간 초과 뒤 늦게 도착한 응답은 버리고, 2분 뒤 이름도 지운다
+      setTimeout(() => delete window[cb], 120000);
     };
     const t = setTimeout(() => {
-      done();
+      done(true);
       rej({ msg: label + ' 응답 시간 초과', to: true });
     }, ms);
     window[cb] = d => {
@@ -235,19 +238,14 @@ async function vwDongCodes(groups, tok) {
     if (tok === S.token) await vwDongCode(g);
   });
 }
-function vwDongCode(g) {
+async function vwDongCode(g) {
   const k = g.code + '|' + g.umd;
-  if (VWCODE.has(k)) return Promise.resolve(VWCODE.get(k));
-  const p = LCDONG.get(k);
-  if (!p) return Promise.resolve('');
-  return new Promise(res =>
-    geocoder.coord2RegionCode(p[1], p[0], (r, st) => {
-      const b = st === kakao.maps.services.Status.OK && (r || []).find(x => x.region_type === 'B');
-      const c = b ? b.code : '';
-      VWCODE.set(k, c);
-      res(c);
-    }),
-  );
+  if (VWCODE.has(k)) return VWCODE.get(k);
+  const p = LCDONG.get(k),
+    b = p && (await regionB(p[0], p[1])),
+    c = b ? b.code : '';
+  if (b !== undefined && p) VWCODE.set(k, c); // 조회 실패는 기억하지 않는다
+  return c;
 }
 // 가려진 지번 패턴(예: 1**)을 정규식으로: '*'은 숫자 한 자리, 부번 유무는 모르므로 허용
 function vwMaskRe(m) {

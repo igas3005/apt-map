@@ -48,7 +48,7 @@ async function makeReport(detail) {
       cand = near.filter(i => i.d <= R).map(i => C[i.id]);
       radUsed = R;
       const cs = new Set(cand.map(c => c.code));
-      status(`기초자료 준비 중… 반경 ${radiusTxt(R)} 실거래 조회 (단지 ${cand.length}개)`);
+      reportStep(`기초자료 준비 중… 반경 ${radiusTxt(R)} 실거래 조회 (단지 ${cand.length}개)`);
       await ensureTrades(cs, 24);
       if (S.liveErr) throw new Error(liveErrText(S.liveErr));
       await fetchInfo(cand.filter(c => BLD[bkey(c)] === undefined).slice(0, 120), '단지 세대수·준공연도 확인');
@@ -59,6 +59,7 @@ async function makeReport(detail) {
       t5 = rr.filter(r => r.year && Y - r.year <= 5);
       if (t5.length >= 3) break;
     }
+    if (!cand.length) throw new Error(`반경 ${radiusTxt(radUsed)} 안에 ${MINHH}세대 이상 아파트 단지가 없어 비교할 대상이 없어요.`);
     const codes = new Set(cand.map(c => c.code));
     codes.add(code5);
     const allCodes = withLegacy(codes); // 옛 시군구 코드 포함
@@ -103,7 +104,7 @@ async function makeReport(detail) {
     const cutN = pick.length > 30 ? pick.length - 30 : 0;
     if (cutN) pick = pick.slice(0, 30);
     // 주변 분양 (청약홈): 최근 2년, 반경 3km 이내 → 없으면 같은 시·군 가까운 순 3건
-    status('기초자료 준비 중… 주변 분양 단지 확인');
+    reportStep('기초자료 준비 중… 주변 분양 단지 확인');
     const {
       sales,
       note: saleNote,
@@ -111,8 +112,8 @@ async function makeReport(detail) {
       noGeo,
       RTxt: saleRTxt,
     } = await nearbySales(OSIDO[code5.slice(0, 2)], d2.split(' ')[0], cut2, radUsed);
-    status('기초자료 준비 중… PPT 작성');
-    await loadScript('https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js');
+    reportStep('기초자료 준비 중… PPT 작성');
+    await loadPptLib();
     const pres = new PptxGenJS();
     pres.layout = 'LAYOUT_WIDE';
     pres.title = detail ? '공동주택 시장조사 상세자료' : '공동주택 시장조사 기초자료'; // 13.33 x 7.5 in
@@ -147,7 +148,7 @@ async function makeReport(detail) {
     const estN = det.filter(r => !r.ratio).length;
 
     // 표지
-    status('기초자료 준비 중… 위치도 작성');
+    reportStep('기초자료 준비 중… 위치도 작성');
     const mapPts = pick.slice(0, 30),
       salePts = sales.slice(0, 8),
       mi = await reportMaps(
@@ -404,21 +405,12 @@ async function makeReport(detail) {
         pp = '-',
         cr = '-';
       try {
-        const [mdl, cmp] = await (saleExtra(String(r0.HOUSE_MANAGE_NO)), SALEX.get(String(r0.HOUSE_MANAGE_NO)));
-        if (Array.isArray(mdl) && mdl.length && mdl[0].LTTOT_TOP_AMOUNT !== undefined) {
-          const byS = (a, b) => (+b.SUPLY_HSHLDCO || 0) - (+a.SUPLY_HSHLDCO || 0),
-            m84 = mdl.filter(z => Math.floor(parseFloat(z.HOUSE_TY) + 1e-6) === 84).sort(byS)[0],
-            m0 = m84 || mdl.slice().sort(byS)[0],
-            amt = +String(m0.LTTOT_TOP_AMOUNT).replace(/,/g, ''),
-            su = parseFloat(m0.SUPLY_AR);
-          if (amt) {
-            const ty = String(m0.HOUSE_TY || ''),
-              tn = parseFloat(ty);
-            top = `${isNaN(tn) ? ty : Math.floor(tn + 1e-6) + ty.replace(/^[\d.]+/, '') + '㎡'} · ${n(amt)}`;
-            if (su > 0) pp = n(amt / (su / PY));
-          }
+        const m0 = await aptSaleMain(r0);
+        if (m0.amt) {
+          top = `${isNaN(m0.k) ? m0.type : m0.k + m0.type.replace(/^[\d.]+/, '') + '㎡'} · ${n(m0.amt)}`;
+          if (m0.su > 0) pp = n(m0.amt / (m0.su / PY));
         }
-        cr = compRatio(cmp, false);
+        cr = compRatio(m0.cmp, false);
       } catch (e) {}
       saleRows.push(saleCells(K0, saleRows.length, x, ymNow, top, pp, cr));
     }
@@ -568,15 +560,7 @@ async function makeReport(detail) {
           amt = 0,
           su = 0;
         try {
-          const [mdl] = await (saleExtra(String(r0.HOUSE_MANAGE_NO)), SALEX.get(String(r0.HOUSE_MANAGE_NO)));
-          if (Array.isArray(mdl) && mdl.length && mdl[0].LTTOT_TOP_AMOUNT !== undefined) {
-            const byS = (a, b) => (+b.SUPLY_HSHLDCO || 0) - (+a.SUPLY_HSHLDCO || 0),
-              m84 = mdl.filter(z => Math.floor(parseFloat(z.HOUSE_TY) + 1e-6) === 84).sort(byS)[0],
-              m0 = m84 || mdl.slice().sort(byS)[0];
-            amt = +String(m0.LTTOT_TOP_AMOUNT).replace(/,/g, '');
-            ty = Math.floor(parseFloat(m0.HOUSE_TY) + 1e-6);
-            su = parseFloat(m0.SUPLY_AR) || 0;
-          }
+          ({ k: ty, amt, su } = await aptSaleMain(r0));
         } catch (e) {}
         const g = matchSv(r0.HOUSE_NM, r0.HSSPLY_ADRES),
           v = g && ty ? g.tr.filter(t => bk(t) === ty) : [];
@@ -859,6 +843,7 @@ async function makeReport(detail) {
         : '인구·세대, 미분양, 인허가 등 통계와 적정 분양가 검토는 미포함',
     ]);
 
+    reportStep('기초자료 준비 중… 파일 저장');
     await pres.writeFile({ fileName: `시장조사 ${detail ? '상세' : '기초'}자료_${d2.replace(/\s/g, '')}_${d3}_${today.replace(/\./g, '')}.pptx` });
     status(
       `${detail ? '상세' : '기초'}자료 PPT를 만들었어요. (반경 ${radTxt} ${pick.length}개 단지, ${tier}${tierNote}, 주변 분양 ${sales.length}건)${detail && SM_MISS ? ' 지도 자료 서버가 응답하지 않아 입지현황 지도 쪽은 빠졌어요.' : ''}`,

@@ -36,16 +36,48 @@ function setCenter(lat, lon, label, o) {
   map.setCenter(ll);
   refresh(!o.keepView);
 }
+// 지도 핀 하나: 아파트·오피스텔·토지·상가·분양이 모두 이것을 쓴다. arr에 모아 두었다가 clearPins로 한꺼번에 지운다
+function addPin(arr, { lat, lon, cls, html, title, z, dot, onClick }) {
+  const el = document.createElement('div');
+  el.className = cls;
+  if (!dot) el.innerHTML = html;
+  el.title = title;
+  el.addEventListener('click', e => {
+    e.stopPropagation();
+    onClick();
+  });
+  const ov = new kakao.maps.CustomOverlay({
+    position: new kakao.maps.LatLng(lat, lon),
+    content: el,
+    xAnchor: dot ? 0.5 : 0.12,
+    yAnchor: dot ? 0.5 : 1,
+    zIndex: z,
+    clickable: true,
+  });
+  ov.setMap(map);
+  arr.push(ov);
+}
+function clearPins(arr) {
+  for (const o of arr) o.setMap(null);
+  arr.length = 0;
+}
+// 확대 수준이 바뀌었을 때 핀 모양(점/가격표, 이름 표시)이 달라지는 경우에만 다시 그린다
+let PIN_LV = '';
+const pinLv = () => (map.getLevel() >= 6 ? 'dot' : map.getLevel() <= 4 ? 'name' : 'tag');
+function onZoom() {
+  const v = pinLv();
+  if (v === PIN_LV) return;
+  PIN_LV = v;
+  if (!isLC()) renderPins();
+}
 function renderPins() {
-  S.ov.forEach(o => o.setMap(null));
-  S.ov = [];
-  clearLCPins();
+  clearPins(S.ov);
+  clearPins(LC.ov);
   if (S.asset === 'offi') {
     renderOffiPins();
     return;
   }
-  OF.ov.forEach(o => o.setMap(null));
-  OF.ov = [];
+  clearPins(OF.ov);
   if (isLC()) {
     renderLCPins();
     return;
@@ -57,30 +89,17 @@ function renderPins() {
   for (const it of items) {
     const c = C[it.id],
       s = S.sum.get(it.id),
-      sel = S.sel === it.id,
-      el = document.createElement('div');
-    if (dots) el.className = 'dot' + (s ? '' : ' none') + (sel ? ' sel' : '');
-    else {
-      el.className = 'pin' + (s ? '' : ' none') + (sel ? ' sel' : '');
-      el.innerHTML =
-        (s ? `<small>${s.py}평</small><b>${eok(s.val)}</b>` : '<small>거래없음</small><b>-</b>') +
-        (lvl <= 4 || sel ? `<i class="nm">${esc(c.name)}</i>` : '');
-    }
-    el.title = c.name;
-    el.addEventListener('click', e => {
-      e.stopPropagation();
-      select(it.id, false);
+      sel = S.sel === it.id;
+    addPin(S.ov, {
+      lat: c.lat,
+      lon: c.lon,
+      dot: dots,
+      cls: (dots ? 'dot' : 'pin') + (s ? '' : ' none') + (sel ? ' sel' : ''),
+      html: (s ? `<small>${s.py}평</small><b>${eok(s.val)}</b>` : '<small>거래없음</small><b>-</b>') + (lvl <= 4 || sel ? `<i class="nm">${esc(c.name)}</i>` : ''),
+      title: c.name,
+      z: sel ? 20 : 1,
+      onClick: () => select(it.id, false),
     });
-    const ov = new kakao.maps.CustomOverlay({
-      position: new kakao.maps.LatLng(c.lat, c.lon),
-      content: el,
-      xAnchor: dots ? 0.5 : 0.12,
-      yAnchor: dots ? 0.5 : 1,
-      zIndex: sel ? 20 : 1,
-      clickable: true,
-    });
-    ov.setMap(map);
-    S.ov.push(ov);
   }
 }
 
@@ -99,13 +118,12 @@ function renderList() {
     renderSaleList();
     return;
   }
-  const nl = '';
   if (!S.center) {
-    el.innerHTML = '<div class="empty">주소를 검색하거나 지도를 클릭하면<br>반경 안의 단지와 시세가 여기에 나와요.</div>' + nl;
+    el.innerHTML = '<div class="empty">주소를 검색하거나 지도를 클릭하면<br>반경 안의 단지와 시세가 여기에 나와요.</div>';
     return;
   }
   const n = S.list.length;
-  let h = `<div class="lh"><b>${esc(S.center.label || '선택한 위치')}</b> 반경 ${S.rad >= 1000 ? S.rad / 1000 + 'km' : S.rad + 'm'} · 단지 ${n.toLocaleString('ko-KR')}개${n > 300 ? ' (가까운 300개 표시)' : ''}</div>`;
+  let h = `<div class="lh"><b>${esc(S.center.label || '선택한 위치')}</b> 반경 ${radiusTxt(S.rad)} · 단지 ${n.toLocaleString('ko-KR')}개${n > 300 ? ' (가까운 300개 표시)' : ''}</div>`;
   if (!n) h += '<div class="empty">이 반경에 등록된 단지가 없어요.<br>반경을 넓혀 보세요.</div>';
   h += S.list
     .slice(0, 300)
@@ -118,7 +136,7 @@ function renderList() {
         : S.hasData
           ? '<div class="px"><small>거래 없음</small></div>'
           : '';
-      return `<div class="item${S.sel === it.id ? ' sel' : ''}" data-id="${it.id}"><div class="n"><div class="nm">${esc(c.name)}</div><div class="ad">${esc(c.umd)} ${esc(c.jibun)} · ${it.d < 1000 ? Math.round(it.d) + 'm' : (it.d / 1000).toFixed(2) + 'km'}</div>${inf ? `<div class="inf">${inf}</div>` : ''}</div>${px}</div>`;
+      return `<div class="item${S.sel === it.id ? ' sel' : ''}" data-id="${it.id}"><div class="n"><div class="nm">${esc(c.name)}</div><div class="ad">${esc(c.umd)} ${esc(c.jibun)} · ${distTxt2(it.d)}</div>${inf ? `<div class="inf">${inf}</div>` : ''}</div>${px}</div>`;
     })
     .join('');
   if (X.silv.length)
@@ -130,7 +148,7 @@ function renderList() {
           return `<div class="item" data-vid="${esc(g.key)}"><div class="n"><div class="nm">${esc(g.name)}</div><div class="ad">${esc(g.addr)} · ${Math.round(g.d)}m</div></div><div class="px"><b>${eok(b.val)}</b><small>${b.py}평 · ${b.n}건</small></div></div>`;
         })
         .join('');
-  el.innerHTML = h + nl;
+  el.innerHTML = h;
 }
 function select(id, pan) {
   if (xsel) {
@@ -153,13 +171,10 @@ function chart(arr) {
     pb = 18,
     pt = 6,
     pr = 4,
-    ms = [];
-  for (let k = S.months - 1; k >= 0; k--) {
-    const d = new Date(S.asOf.getFullYear(), S.asOf.getMonth() - k, 1);
-    ms.push(d.getFullYear() * 100 + d.getMonth() + 1);
-  }
+    ms = recentMonths(S.months),
+    byM = groupBy(arr, t => Math.floor(t[0] / 100));
   const vals = ms.map(m => {
-    const v = arr.filter(t => Math.floor(t[0] / 100) === m).map(t => t[3]);
+    const v = (byM.get(m) || []).map(t => t[3]);
     return v.length ? { m, v: med(v), n: v.length } : { m, v: null, n: 0 };
   });
   const all = vals.filter(x => x.v != null).map(x => x.v);
@@ -256,7 +271,8 @@ function renderDetail() {
 /* ---------- 검색 ---------- */
 let sugItems = [],
   sugOn = -1,
-  deb = 0;
+  deb = 0,
+  sugSeq = 0;
 function search(q, cb) {
   const m = q.match(/^(-?\d{2}\.\d+)\s*[, ]\s*(-?\d{2,3}\.\d+)$/);
   if (m) return cb([{ label: `좌표 ${m[1]}, ${m[2]}`, sub: '입력한 좌표', lat: +m[1], lon: +m[2] }]);
@@ -298,6 +314,8 @@ function showSug(items) {
 function choose(k) {
   const s = sugItems[k];
   if (!s) return;
+  clearTimeout(deb);
+  sugSeq++;
   $('#sug').style.display = 'none';
   $('#q').value = s.label;
   setCenter(s.lat, s.lon, s.label);
@@ -305,7 +323,10 @@ function choose(k) {
 function doSearch(pick) {
   const q = $('#q').value.trim();
   if (!q) return;
+  clearTimeout(deb); // Enter 뒤에 자동완성 검색이 다시 떠서 결과를 덮지 않게 한다
+  const seq = ++sugSeq;
   search(q, items => {
+    if (seq !== sugSeq) return; // 늦게 도착한 앞 검색어의 결과는 버린다
     showSug(items);
     if (pick && items.length) choose(0);
   });

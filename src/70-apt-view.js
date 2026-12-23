@@ -28,6 +28,9 @@ function nearby(lat, lon, rad) {
 }
 async function refresh(fit) {
   if (!S.center) return;
+  staleReset();
+  bldReset();
+  trimRegions();
   if (S.asset === 'offi') return refreshOffi(fit);
   if (isLC()) return refreshLC(fit);
   const tok = ++S.token;
@@ -52,9 +55,11 @@ async function refresh(fit) {
       return;
     }
     status('실거래 조회 중…');
-    await ensureTrades(new Set(S.base.map(i => C[i.id].code)));
+    // 반경 안에 목록에 있는 단지가 하나도 없으면(신도시 등) 주변 시군구 거래로 찾아본다
+    const codes = S.base.length ? new Set(S.base.map(i => C[i.id].code)) : around;
+    await ensureTrades(codes);
     if (tok !== S.token) return;
-    if (await addUnmatched(tok)) {
+    if (await addUnmatched(codes, tok)) {
       if (tok !== S.token) return;
       setList(nearby(S.center.lat, S.center.lon, S.rad));
     }

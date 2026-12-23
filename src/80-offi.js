@@ -53,18 +53,15 @@ const ensureOffi = (codes, months) =>
     run: offiMonth,
     progress: (n, tot) => status(`오피스텔 실거래 조회 중… ${n}/${tot}`),
   });
-function regionAt(lat, lon) {
+async function regionAt(lat, lon) {
   const k = lat.toFixed(3) + ',' + lon.toFixed(3);
-  if (OREG.has(k)) return Promise.resolve(OREG.get(k));
-  return new Promise(res =>
-    geocoder.coord2RegionCode(lon, lat, (r, st) => {
-      const b = st === kakao.maps.services.Status.OK ? r.find(x => x.region_type === 'B') : null,
-        v = b && b.code ? String(b.code).slice(0, 5) : null;
-      if (v && !OREGN.has(v)) OREGN.set(v, (b.region_1depth_name + ' ' + b.region_2depth_name).trim());
-      OREG.set(k, v);
-      res(v);
-    }),
-  );
+  if (OREG.has(k)) return OREG.get(k);
+  const b = await regionB(lat, lon);
+  if (b === undefined) return null; // 조회 실패는 기억하지 않는다 (다음에 다시 조회)
+  const v = b && b.code ? String(b.code).slice(0, 5) : null;
+  if (v && !OREGN.has(v)) OREGN.set(v, (b.region_1depth_name + ' ' + b.region_2depth_name).trim());
+  OREG.set(k, v);
+  return v;
 }
 async function regionsAround(c, rad) {
   // 중심과 반경 둘레 8방향의 시군구 코드
@@ -126,6 +123,10 @@ function offiInfo(g) {
   if (b && b[2]) parts.push((b[3] ? `지하${b[3]}/` : '') + `지상${b[2]}층`);
   return parts.join(' · ');
 }
+async function fetchOffiBld(g) {
+  const rc = await regionCode({ lat: g.p[0], lon: g.p[1] });
+  return rc && rc.length >= 10 ? fetchLedger(g, rc, '업무') : 0;
+}
 async function loadOffiBld(tok) {
   // 건축물대장 표제부로 호(실)수·층수를 채운다 (가까운 80곳)
   if (!KEY || bldErr || !geocoder) return;
@@ -134,48 +135,12 @@ async function loadOffiBld(tok) {
     .map(i => i.g)
     .filter(g => BLD[obkey(g)] === undefined);
   if (!todo.length) return;
-  let k = 0,
-    last = 0;
-  const worker = async () => {
-    while (k < todo.length && tok === S.token && !bldErr) {
-      const g = todo[k++];
-      try {
-        const rc = await regionCode({ lat: g.p[0], lon: g.p[1] });
-        BLDC.put(obkey(g), rc && rc.length >= 10 ? await fetchLedger(g, rc, '업무') : 0);
-      } catch (e) {
-        if (e.kind === 'key' || e.kind === 'net') bldErr = e;
-      }
-      if (tok === S.token && Date.now() - last > 500) {
-        last = Date.now();
-        renderOffiList();
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: 4 }, worker));
+  await fillBldLive(todo, obkey, fetchOffiBld, tok, renderOffiList);
   if (tok !== S.token) return;
-  renderOffiList();
   if (OF.sel) renderOffiDetail();
-  if (bldErr)
-    status(
-      bldErr.kind === 'key'
-        ? '호(실)수·층수(건축물대장) 조회가 거절됐어요 (' + (bldErr.msg || '') + '). 활용신청 승인이 반영되지 않았을 수 있어요.'
-        : '건축물대장 API에 접속하지 못했어요. 이 문구를 그대로 알려 주세요.',
-      true,
-    );
+  if (bldErr) status(bldErrText('호(실)수·층수'), true);
 }
-function offiErrText(e) {
-  if (e.kind === 'net')
-    return '브라우저에서 국토부 API에 접속하지 못했어요. 브라우저 보안 정책(CORS)이나 사내 네트워크 차단일 수 있어요. 이 문구를 그대로 알려 주세요.';
-  if (e.kind === 'key')
-    return (
-      '오피스텔 매매 실거래 조회 권한 오류예요 (' +
-      (e.msg || '') +
-      '). 공공데이터포털에서 「국토교통부_오피스텔 매매 실거래가 자료」 활용신청이 승인됐는지 확인하세요. 승인 직후에는 반영에 시간이 걸릴 수 있어요.'
-    );
-  if (e.kind === 'quota' || e.retry) return rtBusyText('오피스텔', e);
-  if (/429/.test(e.msg || '')) return '국토부 API가 요청이 너무 많다며 거절했어요 (HTTP 429). 잠시 뒤 다시 검색해 보세요.';
-  return '오피스텔 실거래 조회 오류: ' + (e.msg || '알 수 없음');
-}
+const offiErrText = e => rtErrText('오피스텔 매매', '국토교통부_오피스텔 매매 실거래가 자료', e);
 async function refreshOffi(fit) {
   if (!S.center) return;
   const tok = ++S.token;
@@ -240,8 +205,7 @@ function recomputeOffi() {
   if (OF.sel) renderOffiDetail();
 }
 function renderOffiPins() {
-  OF.ov.forEach(o => o.setMap(null));
-  OF.ov = [];
+  clearPins(OF.ov);
   if (!map) return;
   const lvl = map.getLevel(),
     items = OF.list.slice(0, 300),
@@ -249,30 +213,17 @@ function renderOffiPins() {
   for (const it of items) {
     const g = it.g,
       s = OF.sum.get(g.key),
-      sel = OF.sel === g.key,
-      el = document.createElement('div');
-    if (dots) el.className = 'dot odot' + (s ? '' : ' none') + (sel ? ' sel' : '');
-    else {
-      el.className = 'pin opin' + (s ? '' : ' none') + (sel ? ' sel' : '');
-      el.innerHTML =
-        (s ? `<small>전용 ${s.type}㎡</small><b>${eok(s.val)}</b>` : '<small>거래없음</small><b>-</b>') +
-        (lvl <= 4 || sel ? `<i class="nm">${esc(g.name)}</i>` : '');
-    }
-    el.title = g.name;
-    el.addEventListener('click', e => {
-      e.stopPropagation();
-      openOffi(g.key, false);
+      sel = OF.sel === g.key;
+    addPin(OF.ov, {
+      lat: g.p[0],
+      lon: g.p[1],
+      dot: dots,
+      cls: (dots ? 'dot odot' : 'pin opin') + (s ? '' : ' none') + (sel ? ' sel' : ''),
+      html: (s ? `<small>전용 ${s.type}㎡</small><b>${eok(s.val)}</b>` : '<small>거래없음</small><b>-</b>') + (lvl <= 4 || sel ? `<i class="nm">${esc(g.name)}</i>` : ''),
+      title: g.name,
+      z: sel ? 20 : 1,
+      onClick: () => openOffi(g.key, false),
     });
-    const ov = new kakao.maps.CustomOverlay({
-      position: new kakao.maps.LatLng(g.p[0], g.p[1]),
-      content: el,
-      xAnchor: dots ? 0.5 : 0.12,
-      yAnchor: dots ? 0.5 : 1,
-      zIndex: sel ? 20 : 1,
-      clickable: true,
-    });
-    ov.setMap(map);
-    OF.ov.push(ov);
   }
 }
 function renderOffiList() {
@@ -282,7 +233,7 @@ function renderOffiList() {
     return;
   }
   const n = OF.list.length;
-  let h = `<div class="lh"><b>${esc(S.center.label || '선택한 위치')}</b> 반경 ${S.rad >= 1000 ? S.rad / 1000 + 'km' : S.rad + 'm'} · 오피스텔 ${n.toLocaleString('ko-KR')}곳${n > 300 ? ' (가까운 300곳 표시)' : ''}</div>`;
+  let h = `<div class="lh"><b>${esc(S.center.label || '선택한 위치')}</b> 반경 ${radiusTxt(S.rad)} · 오피스텔 ${n.toLocaleString('ko-KR')}곳${n > 300 ? ' (가까운 300곳 표시)' : ''}</div>`;
   if (!n)
     h += `<div class="empty">${OF.loading ? '오피스텔을 찾는 중이에요…' : '이 반경에서 최근 거래된 오피스텔이 없어요.<br>반경이나 기간을 늘려 보세요.'}</div>`;
   h += OF.list
@@ -293,7 +244,7 @@ function renderOffiList() {
       const px = s
         ? `<div class="px"><b>${eok(s.val)}</b><small>전용 ${s.type}㎡ · ${s.cnt}건</small></div>`
         : '<div class="px"><small>거래 없음</small></div>';
-      return `<div class="item${OF.sel === g.key ? ' sel' : ''}" data-oid="${esc(g.key)}"><div class="n"><div class="nm">${esc(g.name)}</div><div class="ad">${esc(g.umd)} ${esc(g.jibun)} · ${it.d < 1000 ? Math.round(it.d) + 'm' : (it.d / 1000).toFixed(2) + 'km'}</div>${offiInfo(g) ? `<div class="inf">${offiInfo(g)}</div>` : ''}</div>${px}</div>`;
+      return `<div class="item${OF.sel === g.key ? ' sel' : ''}" data-oid="${esc(g.key)}"><div class="n"><div class="nm">${esc(g.name)}</div><div class="ad">${esc(g.umd)} ${esc(g.jibun)} · ${distTxt2(it.d)}</div>${offiInfo(g) ? `<div class="inf">${offiInfo(g)}</div>` : ''}</div>${px}</div>`;
     })
     .join('');
   el.innerHTML = h;
@@ -379,6 +330,8 @@ function setAsset(a) {
   const tb = document.querySelectorAll('.tabs button');
   tb[0].textContent = offi ? '실거래 (매매)' : '실거래 (매매·분양권·입주권)';
   tb[1].textContent = offi ? '분양정보 (청약홈)' : '분양정보 (청약홈·분석)';
+  ST.seq++; // 앞 유형에서 받던 분양정보는 버린다
+  ST.loading = false;
   ST.rows = null;
   ST.err = null;
   ST.init = false;

@@ -46,26 +46,8 @@ function amDraw(D, view, center, marks, sido) {
     ky = 110950 / mpp,
     px = p => [W / 2 + (p.lon - view.lon) * kx, H / 2 - (p.lat - view.lat) * ky],
     [SX, SY] = px(center),
-    FN = "'Malgun Gothic','맑은 고딕','Apple SD Gothic Neo','Noto Sans KR','Noto Sans CJK KR',sans-serif",
     T = e => e.tags || {};
-  const cv = document.createElement('canvas');
-  cv.width = W * K;
-  cv.height = H * K;
-  const g = cv.getContext('2d');
-  g.scale(K, K);
-  g.lineJoin = g.lineCap = 'round';
-  const path = (r, close) => {
-    r.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
-    if (close) g.closePath();
-  };
-  const fill = (e, col) => {
-    g.beginPath();
-    smRings(e, px).forEach(r => path(r, true));
-    g.fillStyle = col;
-    g.fill('evenodd');
-  };
-  g.fillStyle = '#F6F6F6';
-  g.fillRect(0, 0, W, H);
+  const { g, rings, path, fill, strokeAll, done } = smBoard(W, H, K, px);
   const solid = D.filter(e => e.type !== 'node');
   for (const e of solid) if (T(e).natural === 'wood' || T(e).landuse === 'forest') fill(e, '#E9F0E9');
   for (const e of solid) if (T(e).leisure === 'park') fill(e, '#DCE9DF');
@@ -76,17 +58,17 @@ function amDraw(D, view, center, marks, sido) {
   for (const e of roads) {
     const w = HW[T(e).highway];
     g.beginPath();
-    path(smRings(e, px)[0]);
+    path(rings(e)[0]);
     g.lineWidth = w * k;
     g.strokeStyle = w > 5 ? '#DDDEE1' : '#FFFFFF';
     g.stroke();
   }
   for (const e of solid) if (T(e).building) fill(e, '#EBECED');
   // 대상지에서 500m·1km
-  const kit = smKit(g, W, H, FN),
+  const kit = smKit(g, W, H, SM_FONT),
     { used, label, font, pill } = kit;
-  const rings = [500, 1000];
-  for (const m of rings) {
+  const dists = [500, 1000];
+  for (const m of dists) {
     g.beginPath();
     g.arc(SX, SY, m / mpp, 0, 6.2832);
     g.setLineDash([1, 5]);
@@ -95,19 +77,10 @@ function amDraw(D, view, center, marks, sido) {
     g.stroke();
     g.setLineDash([]);
   }
-  const lines = smRails(solid, px, sido, mpp),
-    stroke = (ws, w, col) => {
-      g.lineWidth = w;
-      g.strokeStyle = col;
-      ws.forEach(r => {
-        g.beginPath();
-        path(r);
-        g.stroke();
-      });
-    };
-  lines.filter(l => !l.l).forEach(l => stroke(l.w, 2, '#B4B9C1'));
-  lines.filter(l => l.l).forEach(l => stroke(l.w, 7.5, '#FFFFFF'));
-  lines.filter(l => l.l).forEach(l => stroke(l.w, 4.2, l.l[1]));
+  const lines = smRails(solid, px, sido, mpp);
+  lines.filter(l => !l.l).forEach(l => strokeAll(l.w, 2, '#B4B9C1'));
+  lines.filter(l => l.l).forEach(l => strokeAll(l.w, 7.5, '#FFFFFF'));
+  lines.filter(l => l.l).forEach(l => strokeAll(l.w, 4.2, l.l[1]));
   // 번호 자리 먼저 잡고, 역 이름·도로명은 남는 자리에
   used.push([SX - 40, SY - 58, SX + 40, SY + 18]);
   const ms = marks.map(m => {
@@ -127,18 +100,17 @@ function amDraw(D, view, center, marks, sido) {
   for (const e of roads) {
     const n = T(e)['name:ko'] || T(e).name || '';
     if (!/^(motorway|trunk|primary|secondary)$/.test(T(e).highway) || !n || /길$|교$|고가|지하차도|IC$|JC$/.test(n)) continue;
-    smRings(e, px)[0].filter(inBox).forEach(p => (rl[n] = rl[n] || []).push(p));
+    rings(e)[0].filter(inBox).forEach(p => (rl[n] = rl[n] || []).push(p));
   }
-  const span = a => Math.hypot(Math.max(...a.map(p => p[0])) - Math.min(...a.map(p => p[0])), Math.max(...a.map(p => p[1])) - Math.min(...a.map(p => p[1])));
   Object.entries(rl)
-    .sort((a, b) => span(b[1]) - span(a[1]))
+    .sort((a, b) => smSpan(b[1]) - smSpan(a[1]))
     .slice(0, 6)
     .forEach(([n, a]) => {
       const want = W * 0.3,
         c2 = a.slice().sort((p, q) => Math.abs(Math.hypot(p[0] - W / 2, p[1] - H / 2) - want) - Math.abs(Math.hypot(q[0] - W / 2, q[1] - H / 2) - want));
       c2.slice(0, 25).some(p => label(n, p, 14, '#7C848F', false, [[0, 14], [0, -14], [34, 0], [-34, 0]]));
     });
-  for (const m of rings) {
+  for (const m of dists) {
     const R = m / mpp,
       t = m >= 1000 ? m / 1000 + 'km' : m + 'm';
     [135, 45, 180, 225, 315, 0].some(a => {
@@ -187,7 +159,7 @@ function amDraw(D, view, center, marks, sido) {
   font(19, true);
   g.fillStyle = '#fff';
   g.fillText('SITE', SX, SY - 33);
-  return cv.toDataURL('image/jpeg', 0.9);
+  return done();
 }
 // 3쪽 지도를 만든다. 돌려주는 값: { data, tiles }
 async function reportMaps(center, pts, pts2, sido) {
