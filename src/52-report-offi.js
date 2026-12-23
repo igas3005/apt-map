@@ -110,13 +110,12 @@ async function makeOffiReport(detail) {
       );
     coverSlide(
       K0,
-      mi,
       `오피스텔\n시장조사 ${detail ? '상세자료' : '기초자료'}`,
       area,
       [
-        ['대상지', S.center.label || area],
-        ['조사 범위', `반경 ${radTxt} 오피스텔 ${found.length}곳 중 ${rows.length}곳`],
-        ['주변 분양', `${sales.length}건`],
+        ['대상지', S.center.label || area, 4.6],
+        ['조사 범위', `반경 ${radTxt} 오피스텔 ${found.length}곳 중 ${rows.length}곳`, 4.9],
+        ['주변 분양', `${sales.length}건`, 2],
       ],
     );
     let sl;

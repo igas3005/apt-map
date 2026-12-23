@@ -1,8 +1,7 @@
-// 단지 분포 지도(기초·상세자료 3쪽)와 표지 지도: 입지현황 지도와 같은 색·글씨로 넓은 범위를 그린다.
+// 단지 분포 지도(기초·상세자료 3쪽): 입지현황 지도와 같은 색·글씨로 넓은 범위를 그린다.
 // 지도 자료(Overpass)를 못 받으면 예전 방식(mapImage, 지도 타일)으로 대신한다.
 const AM_W = 1200,
-  AM_H = 805, // 3쪽 그림 칸 8.05 x 5.4in
-  AM_COVER = { W: 1200, H: 1074 }; // 표지 그림 칸 8.383 x 7.5in
+  AM_H = 805; // 3쪽 그림 칸 8.05 x 5.4in
 async function amFetch(b, mpp) {
   const B = `(${b.map(v => v.toFixed(5)).join(',')})`,
     minor = mpp <= 5.5 ? '|residential|unclassified|living_street' : '',
@@ -40,7 +39,7 @@ function amSpread(ms, fixed, W, H) {
     if (!moved) break;
   }
 }
-function amDraw(D, o, view, center, marks, sido) {
+function amDraw(D, view, center, marks, sido) {
   const { W, H, mpp } = view,
     K = 2,
     kx = (111320 * Math.cos((view.lat * Math.PI) / 180)) / mpp,
@@ -86,7 +85,7 @@ function amDraw(D, o, view, center, marks, sido) {
   // 대상지에서 500m·1km
   const kit = smKit(g, W, H, FN),
     { used, label, font, pill } = kit;
-  const rings = o.cover ? [500] : [500, 1000];
+  const rings = [500, 1000];
   for (const m of rings) {
     g.beginPath();
     g.arc(SX, SY, m / mpp, 0, 6.2832);
@@ -190,23 +189,7 @@ function amDraw(D, o, view, center, marks, sido) {
   g.fillText('SITE', SX, SY - 33);
   return cv.toDataURL('image/jpeg', 0.9);
 }
-// 그림을 비율에 맞게 가운데로 자르기 (예전 지도를 표지에 쓸 때 눌려 보이지 않게)
-async function amCrop(data, ratio) {
-  const im = new Image();
-  await new Promise((ok, no) => {
-    im.onload = ok;
-    im.onerror = no;
-    im.src = data;
-  });
-  const w = Math.min(im.naturalWidth, im.naturalHeight * ratio),
-    h = w / ratio,
-    cv = document.createElement('canvas');
-  cv.width = Math.round(w);
-  cv.height = Math.round(h);
-  cv.getContext('2d').drawImage(im, (im.naturalWidth - w) / 2, (im.naturalHeight - h) / 2, w, h, 0, 0, cv.width, cv.height);
-  return cv.toDataURL('image/jpeg', 0.9);
-}
-// 3쪽 지도와 표지 지도를 함께 만든다. 돌려주는 값: { data, tiles, cover }
+// 3쪽 지도를 만든다. 돌려주는 값: { data, tiles }
 async function reportMaps(center, pts, pts2, sido) {
   const all = [center].concat(pts, pts2),
     la = all.map(p => p.lat),
@@ -216,17 +199,13 @@ async function reportMaps(center, pts, pts2, sido) {
     cos = 111320 * Math.cos((lat * Math.PI) / 180),
     mpp = Math.max(2, ((Math.max(...lo) - Math.min(...lo)) * cos) / (AM_W - 160), ((Math.max(...la) - Math.min(...la)) * 110950) / (AM_H - 170)),
     main = { W: AM_W, H: AM_H, mpp, lat, lon },
-    cov = Object.assign({ mpp: Math.max(2, Math.min(3.2, mpp * 0.75)), lat: center.lat, lon: center.lon }, AM_COVER),
     box = v => [v.lat - ((v.H / 2) * v.mpp) / 110950, v.lon - ((v.W / 2) * v.mpp) / cos, v.lat + ((v.H / 2) * v.mpp) / 110950, v.lon + ((v.W / 2) * v.mpp) / cos],
-    a = box(main),
-    b = box(cov);
+    a = box(main);
   try {
-    const D = await amFetch([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], mpp),
+    const D = await amFetch(a, mpp),
       marks = pts.map((p, i) => ({ lat: p.lat, lon: p.lon, t: String(i + 1) })).concat(pts2.map((p, i) => ({ lat: p.lat, lon: p.lon, t: String.fromCharCode(65 + i), sale: true })));
-    return { data: amDraw(D, {}, main, center, marks, sido), tiles: true, cover: amDraw(D, { cover: true }, cov, center, [], sido) };
+    return { data: amDraw(D, main, center, marks, sido), tiles: true };
   } catch (e) {
-    const mi = await mapImage(center, pts, 1640, 1100, pts2);
-    if (mi && mi.tiles) mi.cover = await amCrop(mi.data, AM_COVER.W / AM_COVER.H).catch(() => null);
-    return mi;
+    return mapImage(center, pts, 1640, 1100, pts2);
   }
 }

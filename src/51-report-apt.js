@@ -158,13 +158,12 @@ async function makeReport(detail) {
       );
     coverSlide(
       K0,
-      mi,
       `공동주택\n시장조사 ${detail ? '상세자료' : '기초자료'}`,
       area,
       [
-        ['대상지', S.center.label || area],
-        ['조사 범위', `반경 ${radTxt} 아파트 ${cand.length}개 단지 중 ${pick.length}개\n(${tier}${tierNote})`],
-        ['주변 분양', `${sales.length}건`],
+        ['대상지', S.center.label || area, 4.6],
+        ['조사 범위', `반경 ${radTxt} 아파트 ${cand.length}개 단지 중 ${pick.length}개\n(${tier}${tierNote})`, 4.9],
+        ['주변 분양', `${sales.length}건`, 2],
       ],
     );
     let sl;
