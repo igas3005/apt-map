@@ -604,12 +604,12 @@ function methodSlide(K, lines) {
 async function addDetailSlides(K) {
   const { pres, page, kpi, tbl, cell, TH, chartBase, F, LX, LW, NAVY, sub, MUTE, GOLD, GOLDBG, n, reg, d3 } = K;
   let sl;
-  await addSiteMapSlide(K);
   // 입지환경 (카카오 지도 검색)
   status('기초자료 준비 중… 입지환경 조회');
   {
     const env = await locEnv(S.center),
       er = envRows(env);
+    await addSiteMapSlide(K, env);
     sl = page(er.head, 'LOCATION ENVIRONMENT');
     const mk = rows =>
       [['구분', '시설', '이름', '거리', '도보'].map(TH)].concat(

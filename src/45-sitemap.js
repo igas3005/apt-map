@@ -196,7 +196,8 @@ async function siteMapImage(c, sido) {
   g.fillRect(0, 0, W, H);
   const solid = D.filter(e => e.type !== 'node');
   for (const e of solid) if (/^(wood)$/.test(T(e).natural || '') || /forest|grass/.test(T(e).landuse || '')) fill(e, '#E9F0E9');
-  for (const e of solid) if (/water/.test(T(e).natural || '') || T(e).waterway === 'riverbank') fill(e, '#D3DFE8');
+  const water = solid.filter(e => /water/.test(T(e).natural || '') || T(e).waterway === 'riverbank');
+  water.forEach(e => fill(e, '#D3DFE8'));
   const HW = { motorway: 13, trunk: 11, primary: 11, secondary: 9, tertiary: 6.5, motorway_link: 5, trunk_link: 5, primary_link: 4.5, secondary_link: 4, residential: 3, unclassified: 3, living_street: 2.6 };
   const roads = solid.filter(e => HW[T(e).highway] && T(e).tunnel !== 'yes').sort((a, b) => HW[T(a).highway] - HW[T(b).highway]);
   for (const e of roads) {
@@ -212,8 +213,21 @@ async function siteMapImage(c, sido) {
   const inBox = p => p[0] > 10 && p[0] < W - 10 && p[1] > 10 && p[1] < H - 10;
   const parks = solid.filter(e => /park|garden/.test(T(e).leisure || '') && area(e) > 1200),
     schools = solid.filter(e => /school|university/.test(T(e).amenity || '') && /(초등학교|중학교|고등학교|대학교|대학)$/.test(nm(e))),
-    shops = solid.filter(e => T(e).shop && area(e) > 2500);
+    // 폐점·폐원한 곳이 남아 있을 수 있어 상업시설·병원은 카카오 장소 검색에서도 나오는 것만 쓴다
+    live = async (arr, cat) => {
+      const ok = await Promise.all(
+        arr.map(async e => {
+          const [x, y] = mid(e),
+            r = await kakaoNear({ kw: smShort(nm(e)) }, { lat: c.lat - (y - CY) / ky, lon: c.lon + (x - CX) / kx }, 300, z => cat.test(z.category_name || '') && !/주차|ATM|장례/.test(z.category_name + z.place_name));
+          return !!(r && r.items.length);
+        }),
+      );
+      return arr.filter((e, i) => ok[i]);
+    },
+    shops = await live(solid.filter(e => T(e).shop && area(e) > 2500 && inBox(mid(e))), /마트|백화점|쇼핑|아울렛|복합/),
+    hosp = await live(solid.filter(e => T(e).amenity === 'hospital' && area(e) > 3000 && /병원|의료원/.test(nm(e)) && inBox(mid(e))), /병원|의료/);
   parks.forEach(e => fill(e, 'rgba(63,154,102,.26)'));
+  water.forEach(e => fill(e, '#D3DFE8'));
   schools.forEach(e => fill(e, 'rgba(132,146,166,.28)'));
   shops.forEach(e => fill(e, 'rgba(217,70,111,.24)'));
   // 반경 500m
@@ -337,7 +351,7 @@ async function siteMapImage(c, sido) {
   // 노선 위에는 글자를 놓지 않는다
   for (const o of lines) for (const q of o.w.flat()) if (inBox(q)) used.push([q[0] - 5, q[1] - 5, q[0] + 5, q[1] + 5]);
   // 시설 이름 (많아야 12개): 상업시설 → 학교 → 공원 → 공공·의료
-  const pub = solid.filter(e => /townhall|hospital/.test(T(e).amenity || '') || T(e).leisure === 'stadium').filter(e => area(e) > 3000 && !/(동|의원)$/.test(nm(e)));
+  const pub = hosp.concat(solid.filter(e => (T(e).amenity === 'townhall' || T(e).leisure === 'stadium') && area(e) > 3000 && !/동$/.test(nm(e))));
   const near = (a, b) => Math.hypot(mid(a)[0] - CX, mid(a)[1] - CY) - Math.hypot(mid(b)[0] - CX, mid(b)[1] - CY);
   const names = new Set();
   let left = 12;
@@ -385,8 +399,7 @@ async function siteMapImage(c, sido) {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText('SITE', CX, CY - 36);
-  const cnt = a => new Set(a.filter(e => { const m = mid(e); return Math.hypot(m[0] - CX, m[1] - CY) <= R500; }).map(nm).filter(Boolean)).size;
-  return { data: cv.toDataURL('image/jpeg', 0.9), st: st[0] || null, schools: cnt(schools), parks: cnt(parks) };
+  return { data: cv.toDataURL('image/jpeg', 0.9) };
 }
 // 고른 위치도 그림 읽기. 위치도 양식(16:9, 흰 여백에 제목)이면 제목을 빼고 지도 부분만 쓴다
 async function smReadFile(file) {
@@ -471,18 +484,24 @@ function smSetup() {
   };
   smLabel();
 }
-// 상세자료 첫 쪽: 사업지 주변 입지현황
-async function addSiteMapSlide(K) {
+// 상세자료 첫 쪽: 사업지 주변 입지현황. 제목의 개수는 다음 쪽(입지환경)과 같은 카카오 검색 결과로 센다
+async function addSiteMapSlide(K, env) {
   const { page, F, LX, LW, MUTE } = K,
     top = 1.42,
     bh = 5.4,
-    f = smFileOn();
+    f = smFileOn(),
+    cnt = (rs, lab) => {
+      const s = new Set(rs.flatMap(r => (r ? r.items : [])).filter(x => +x.distance <= 500).map(x => String(x.place_name).split(' ')[0]));
+      return s.size ? `${lab} ${s.size}곳` : '';
+    },
+    txt = [cnt([env.sub], '지하철역'), cnt([env.el, env.mi, env.hi], '초·중·고'), cnt([env.park], '공원')].filter(Boolean).join(', '),
+    head = '사업지 주변 입지현황' + (txt ? `: 반경 500m 안 ${txt}` : '');
   SM_MISS = false;
   status('기초자료 준비 중… 입지현황 지도');
   if (f) {
     const w = Math.min(LW, (bh * f.w) / f.h),
       h = (w * f.h) / f.w,
-      sl = page('사업지 주변 입지현황', 'SITE LOCATION');
+      sl = page(head, 'SITE LOCATION');
     sl.addImage({ data: f.data, x: LX + (LW - w) / 2, y: top + (bh - h) / 2, w, h, altText: '사업지 주변 입지현황 지도' });
     if (f.sat) sl.addText('위성사진 © Kakao', { x: LX + LW - 3, y: 6.84, w: 3, h: 0.15, fontFace: F, fontSize: 7.5, color: MUTE, align: 'right', margin: 0, isTextBox: true });
     return;
@@ -494,8 +513,6 @@ async function addSiteMapSlide(K) {
     SM_MISS = true;
     return;
   }
-  const cnt = [m.schools ? `학교 ${m.schools}곳` : '', m.parks ? `공원 ${m.parks}곳` : ''].filter(Boolean).join('·'),
-    head = [m.st ? `최근접 역 ${m.st.name} 직선 약 ${dm(Math.round(m.st.d / 10) * 10)}` : '', cnt ? `반경 500m 안 ${cnt}` : ''].filter(Boolean).join(', '),
-    sl = page(head || '사업지 주변 입지현황', 'SITE LOCATION');
+  const sl = page(head, 'SITE LOCATION');
   sl.addImage({ data: m.data, x: LX, y: top, w: LW, h: bh, altText: '사업지 주변 입지현황 지도' });
 }
