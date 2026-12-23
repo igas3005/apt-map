@@ -130,6 +130,12 @@ function smThin(ways, near) {
     if (run.length > 1) runs.push(run);
     acc.push(...runs);
   }
+  // 빼면서 생긴 짧은 틈을 잇는다
+  const ends = acc.flatMap((w, i) => [[w[0], i], [w[w.length - 1], i]]);
+  for (const [p, i] of ends) {
+    const o = ends.filter(e => e[1] !== i).map(e => [Math.hypot(e[0][0] - p[0], e[0][1] - p[1]), e[0]]).sort((a, b) => a[0] - b[0])[0];
+    if (o && o[0] > 0.5 && o[0] < near * 1.8) acc.push([p, o[1]]);
+  }
   return acc;
 }
 function smShort(n) {
@@ -278,7 +284,10 @@ async function siteMapImage(c, sido) {
   for (const s of st) {
     s.p = [0, 1].map(i => s.all.reduce((a, p) => a + p[i], 0) / s.all.length);
     s.d = Math.hypot(s.p[0] - CX, s.p[1] - CY) * MPP;
+    // 표시 점은 가장 가까운 노선 위로 옮긴다
+    const on = lines.flatMap(o => o.w.flat()).map(q => [Math.hypot(q[0] - s.p[0], q[1] - s.p[1]), q]).sort((a, b) => a[0] - b[0])[0];
     s.lines = lines.filter(o => o.l && o.w.some(r => r.some(q => s.all.some(p => Math.hypot(q[0] - p[0], q[1] - p[1]) < 100 / MPP)))).map(o => o.l);
+    if (on && on[0] < 90 / MPP) s.p = on[1];
   }
   st.sort((a, b) => a.d - b.d);
   const seen = st.filter(s => inBox(s.p));
@@ -325,6 +334,8 @@ async function siteMapImage(c, sido) {
     g.strokeStyle = '#2A2F38';
     g.stroke();
   }
+  // 노선 위에는 글자를 놓지 않는다
+  for (const o of lines) for (const q of o.w.flat()) if (inBox(q)) used.push([q[0] - 5, q[1] - 5, q[0] + 5, q[1] + 5]);
   // 시설 이름 (많아야 12개): 상업시설 → 학교 → 공원 → 공공·의료
   const pub = solid.filter(e => /townhall|hospital/.test(T(e).amenity || '') || T(e).leisure === 'stadium').filter(e => area(e) > 3000 && !/(동|의원)$/.test(nm(e)));
   const near = (a, b) => Math.hypot(mid(a)[0] - CX, mid(a)[1] - CY) - Math.hypot(mid(b)[0] - CX, mid(b)[1] - CY);
