@@ -16,7 +16,7 @@ async function geocodeSale(addr, name) {
         '',
       )
       .trim();
-  const city = (adr.match(/(?:경기도|인천광역시|서울특별시)\s+(\S+시(?:\s+\S+구)?|\S+구|\S+군)/) || [])[1] || '',
+  const city = (adr.match(/(?:[가-힣]+(?:특별시|광역시|특별자치시|특별자치도|도))\s+(\S+시(?:\s+\S+구)?|\S+구|\S+군)/) || [])[1] || '',
     c1 = city.split(' ')[0];
   if (nm && (v = await kwSearch(city + ' ' + nm, c1))) return done([v[0], v[1], false]);
   const dist = (adr.match(/([가-힣A-Za-z0-9·\- ]+?(?:지구|역세권|도시개발구역|도시개발사업지구|산업단지))/) || [])[1];
@@ -26,15 +26,7 @@ async function geocodeSale(addr, name) {
   if (nm && (v = await kwSearch(nm, c1))) return done([v[0], v[1], true]);
   return null;
 }
-function centerRegion() {
-  return new Promise(res =>
-    geocoder.coord2RegionCode(S.center.lon, S.center.lat, (r, st) => {
-      if (st !== kakao.maps.services.Status.OK) return res(null);
-      const b = r.find(x => x.region_type === 'B');
-      res(b || null);
-    }),
-  );
-}
+const centerRegion = () => regionB(S.center.lat, S.center.lon);
 // 분양권·입주권 한 달치 → [읍면동, 지번, 단지명, 시군구명, 계약일, 전용㎡, 층, 만원, 분양권/입주권] (해제 거래 제외)
 const silvRow = o => {
   const amt = dealAmt(o),
@@ -47,7 +39,7 @@ const silvRows = (f, ym) => rtMonth(SILV_API, f, ym, silvRow);
 async function silvMonth(f, ym) {
   // 한 달치를 끝까지 받은 뒤에만 반영 (중간 실패 시 중복 방지). 다 받았다는 표시는 ensureMonths가 한다.
   for (const [umd, jibun, nm, sgg, ymd, area, floor, amt, own] of await cachedMonth('silv', f, ym, () => silvRows(f, ym))) {
-    const t = [ymd, area, floor, amt, own],
+    const t = [ymd, area, floor, amt, intern(own)],
       id = matchRow(f, umd, jibun, nm);
     if (id != null) push(SILVC, id, t);
     else {
@@ -83,7 +75,7 @@ async function odPage(path, cond, page, perPage) {
 const odData = j => (Array.isArray(j.data) ? j.data : []);
 const odGet = async (path, cond) => odData(await odPage(path, cond, 1, 1000));
 // 청약홈 분양정보: 시도 단위로 받아 둔다. 조건 검색이 거절되면 조건 없이 받아 화면에서 거른다.
-const ST = { meta: '', log: '', sido: '서울', q: '', years: 2, rows: null, err: null, loading: false, init: false, diag: '', ot: '' };
+const ST = { meta: '', log: '', sido: '서울', q: '', years: 2, rows: null, err: null, loading: false, init: false, diag: '', ot: '', seq: 0 };
 const SALEROW = new Map();
 let salePin = null;
 async function odPages(path, cond, maxPages) {
@@ -111,8 +103,7 @@ function salesOf(sido) {
   const offi = S.asset === 'offi',
     k = saleKey(sido);
   if (!SALES.has(k)) {
-    const d = new Date(S.asOf.getFullYear() - 3, S.asOf.getMonth(), S.asOf.getDate());
-    const from = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const from = isoDate(new Date(S.asOf.getFullYear() - 3, S.asOf.getMonth(), S.asOf.getDate()));
     const path = offi ? OFFI_SALE.detail : 'ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail';
     const local = rows =>
       rows.filter(r => String(r.SUBSCRPT_AREA_CODE_NM || r.HSSPLY_ADRES || '').includes(sido) && String(r.RCRIT_PBLANC_DE || '') >= from);
@@ -158,6 +149,7 @@ function salesOf(sido) {
   return SALES.get(k);
 }
 async function loadSaleTab() {
+  const seq = ++ST.seq; // 시도·유형을 바꿔 조회가 겹치면 마지막 것만 화면에 반영한다
   if (!KEY) {
     ST.rows = null;
     ST.err = null;
@@ -167,15 +159,14 @@ async function loadSaleTab() {
   ST.loading = true;
   ST.err = null;
   renderSaleList();
-  const sido = ST.sido,
-    asset = S.asset;
   try {
-    const rows = await salesOf(sido);
-    if (sido !== ST.sido || asset !== S.asset) return;
+    const rows = await salesOf(ST.sido);
+    if (seq !== ST.seq) return;
     ST.diag = rows.length && rows[0].HOUSE_NM === undefined ? '응답 항목이 예상과 달라요: ' + Object.keys(rows[0]).slice(0, 14).join(', ') : '';
     ST.rows = rows.slice().sort((a, b) => String(b.RCRIT_PBLANC_DE || '').localeCompare(String(a.RCRIT_PBLANC_DE || '')));
     for (const r of rows) SALEROW.set(rowId(r), r);
   } catch (e) {
+    if (seq !== ST.seq) return;
     ST.rows = null;
     ST.err =
       e.kind === 'net'
@@ -189,7 +180,7 @@ async function loadSaleTab() {
 }
 function renderSaleTab() {
   const el = $('#list');
-  el.innerHTML = `<div class="lh"><div class="ctrl" style="margin:0"><label>시도<select id="ssido">${['서울', '경기', '인천'].map(x => `<option${x === ST.sido ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
+  el.innerHTML = `<div class="lh"><div class="ctrl" style="margin:0"><label>시도<select id="ssido">${[...new Set(['서울', '경기', '인천', ...Object.values(OSIDO)])].map(x => `<option${x === ST.sido ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
   <label>기간<select id="syears">${[1, 2, 3].map(y => `<option value="${y}"${y === ST.years ? ' selected' : ''}>최근 ${y}년</option>`).join('')}</select></label>
   <label>시군구·단지명<input id="sq" type="search" placeholder="예: 용인, 처인구" value="${esc(ST.q)}" style="padding:6px 8px;font-size:13px"></label>${
     S.asset === 'offi'
@@ -238,8 +229,7 @@ function renderSaleList() {
   else if (!ST.rows) h += '</div>';
   else {
     const toks = ST.q.split(/\s+/).filter(Boolean);
-    const yd = new Date(S.asOf.getFullYear() - ST.years, S.asOf.getMonth(), S.asOf.getDate()),
-      yfrom = yd.getFullYear() + '-' + String(yd.getMonth() + 1).padStart(2, '0') + '-' + String(yd.getDate()).padStart(2, '0');
+    const yfrom = isoDate(new Date(S.asOf.getFullYear() - ST.years, S.asOf.getMonth(), S.asOf.getDate()));
     const inYears = ST.rows.filter(r => String(r.RCRIT_PBLANC_DE || '') >= yfrom);
     const rows = inYears.filter(r => {
       const t = String(r.HOUSE_NM || '') + ' ' + String(r.HSSPLY_ADRES || '');
@@ -315,7 +305,7 @@ async function loadExtras(tok) {
         const tr = g.trades.filter(t => t[0] >= cut);
         if (!tr.length) return;
         const gu = gus.get(g.code) || g.sgg || '',
-          sd = SIDO_OF[g.code.slice(0, 2)] || '';
+          sd = OSIDO[g.code.slice(0, 2)] || '';
         const p = await geocodeAddr(`${sd} ${gu} ${g.umd} ${g.jibun}`.replace(/\s+/g, ' ').trim());
         if (!p) return;
         const d = hav(S.center.lat, S.center.lon, p[0], p[1]);
@@ -336,29 +326,9 @@ function silvBest(tr) {
   return { py: pyeong(b.k), val: latest[3], n: tr.length };
 }
 function renderExtraPins() {
-  XOV.forEach(o => o.setMap(null));
-  XOV = [];
+  clearPins(XOV);
   if (!map) return;
-  const add = (lat, lon, cls, html, title, fn, z) => {
-    const el = document.createElement('div');
-    el.className = 'pin ' + cls;
-    el.innerHTML = html;
-    el.title = title;
-    el.addEventListener('click', e => {
-      e.stopPropagation();
-      fn();
-    });
-    const ov = new kakao.maps.CustomOverlay({
-      position: new kakao.maps.LatLng(lat, lon),
-      content: el,
-      xAnchor: 0.12,
-      yAnchor: 1,
-      zIndex: z,
-      clickable: true,
-    });
-    ov.setMap(map);
-    XOV.push(ov);
-  };
+  const add = (lat, lon, cls, html, title, onClick, z) => addPin(XOV, { lat, lon, cls: 'pin ' + cls, html, title, z, onClick });
   if (salePin)
     add(
       salePin.lat,
@@ -413,19 +383,27 @@ function rawTable(rows) {
     '</table></div>'
   );
 }
-async function saleExtra(id, offi) {
-  // 주택형별 공급·최고분양가 + 경쟁률
-  if (!KEY) return '<div class="note">국토부 인증키를 입력하면 청약 경쟁률이 표시돼요.</div>';
-  const raw = String(id).replace(/^o/, '');
-  if (!SALEX.has(id))
+// 주택형별 공급·최고 분양가와 경쟁률 원자료 [주택형, 경쟁률]. 실패한 쪽은 { err }이고, 실패가 있으면 다음에 다시 받는다
+function saleData(id, offi) {
+  if (!SALEX.has(id)) {
+    const cond = { 'HOUSE_MANAGE_NO::EQ': String(id).replace(/^o/, '') },
+      get = path => odGet(path, cond).catch(e => ({ err: e }));
     SALEX.set(
       id,
       Promise.all([
-        odGet(offi ? OFFI_SALE.mdl : 'ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl', { 'HOUSE_MANAGE_NO::EQ': raw }).catch(e => ({ err: e })),
-        odGet(offi ? OFFI_SALE.cmp : 'ApplyhomeInfoCmpetRtSvc/v1/getAPTLttotPblancCmpet', { 'HOUSE_MANAGE_NO::EQ': raw }).catch(e => ({ err: e })),
-      ]),
+        get(offi ? OFFI_SALE.mdl : 'ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancMdl'),
+        get(offi ? OFFI_SALE.cmp : 'ApplyhomeInfoCmpetRtSvc/v1/getAPTLttotPblancCmpet'),
+      ]).then(r => {
+        if (r.some(x => x.err)) SALEX.delete(id);
+        return r;
+      }),
     );
-  const [mdl, cmp] = await SALEX.get(id);
+  }
+  return SALEX.get(id);
+}
+async function saleExtra(id, offi) {
+  if (!KEY) return '<div class="note">국토부 인증키를 입력하면 청약 경쟁률이 표시돼요.</div>';
+  const [mdl, cmp] = await saleData(id, offi);
   const num = v =>
     v == null || v === '' ? '-' : isNaN(+String(v).replace(/,/g, '')) ? esc(v) : Number(String(v).replace(/,/g, '')).toLocaleString('ko-KR');
   const er = e =>
@@ -573,12 +551,7 @@ async function openSale(id) {
     if (sv) sv.innerHTML = '<div class="note">오피스텔은 분양권 전매 실거래 공개 자료가 없어요. 분양가는 청약홈 주택형별 최고가 기준이에요.</div>';
     return;
   }
-  const b = await new Promise(res =>
-    geocoder.coord2RegionCode(g[1], g[0], (rr, st) => {
-      if (st !== kakao.maps.services.Status.OK) return res(null);
-      res(rr.find(x => x.region_type === 'B') || null);
-    }),
-  );
+  const b = await regionB(g[0], g[1]);
   if (!b || !b.code || xsel !== 's' + id) return;
   const c5 = String(b.code).slice(0, 5);
   X.err = [];

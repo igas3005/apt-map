@@ -1,18 +1,10 @@
 // 토지·상가 거래 엑셀 내보내기 — 지금 화면의 반경·기간·필터에 맞는 거래를 ExcelJS로 만든다.
 // 평(면적)·평당가·공시지가 배율·요약 통계는 값이 아니라 수식이라, 엑셀에서 고쳐 쓰면 같이 바뀐다.
-function loadExcelLib() {
-  return new Promise((res, rej) => {
-    if (window.ExcelJS) return res();
-    const el = document.createElement('script');
-    el.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
-    el.onload = res;
-    el.onerror = () => rej(new Error('엑셀 라이브러리를 불러오지 못했어요.'));
-    document.head.appendChild(el);
-  });
-}
+const loadExcelLib = () => loadLib('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js', 'ExcelJS', '엑셀 라이브러리를 불러오지 못했어요.');
 const XL_FONT = { name: '맑은 고딕', size: 10 },
   XL_NAVY = 'FF1F3A5F',
   XL_LINE = { style: 'thin', color: { argb: 'FFBFC5CE' } };
+const XL_MID = { vertical: 'middle' };
 const xlBorder = { top: XL_LINE, left: XL_LINE, bottom: XL_LINE, right: XL_LINE };
 function xlHead(row) {
   row.eachCell(c => {
@@ -36,6 +28,7 @@ async function exportLC() {
       btn.textContent = '만드는 중…';
     }
     await loadExcelLib();
+    if ((S.asset === 'land') !== land || !isLC() || items.some(it => !LC.sum.get(it.g.key))) throw new Error('만드는 도중 조건이 바뀌었어요. 다시 눌러 주세요.');
     const wb = new ExcelJS.Workbook();
     wb.creator = '부동산 실거래 지도';
     const ws = wb.addWorksheet('거래내역', { views: [{ state: 'frozen', ySplit: 1 }] });
@@ -65,7 +58,7 @@ async function exportLC() {
       row.eachCell({ includeEmpty: true }, c => {
         c.font = XL_FONT;
         c.border = xlBorder;
-        c.alignment = { vertical: 'middle' };
+        c.alignment = XL_MID;
       });
       row.getCell(2).numFmt = 'yyyy-mm-dd';
       for (const [c, f] of Object.entries(fmts)) row.getCell(+c).numFmt = f;
@@ -82,10 +75,10 @@ async function exportLC() {
     sm.addRow([]);
     const meta = [
       ['대상지', (S.center && S.center.label) || '선택한 위치'],
-      ['반경', S.rad >= 1000 ? S.rad / 1000 + 'km' : S.rad + 'm'],
+      ['반경', radiusTxt(S.rad)],
       ['기간', '최근 ' + yrsTxt()],
       ['조건', lcFilterTxt()],
-      ['기준일', new Date().toISOString().slice(0, 10)],
+      ['기준일', isoDate(new Date())],
     ];
     for (const m of meta) {
       const r = sm.addRow(m);
@@ -169,7 +162,8 @@ async function exportLC() {
     wb.eachSheet(sh =>
       sh.eachRow({ includeEmpty: true }, r =>
         r.eachCell({ includeEmpty: true }, c => {
-          c.alignment = Object.assign({}, c.alignment || {}, { vertical: 'middle' });
+          if (!c.alignment) c.alignment = XL_MID;
+          else if (c.alignment.vertical !== 'middle') c.alignment = Object.assign({}, c.alignment, XL_MID);
         }),
       ),
     );
@@ -177,7 +171,7 @@ async function exportLC() {
       a = document.createElement('a'),
       lab = ((S.center && S.center.label) || '대상지').replace(/[\\/:*?"<>|]/g, '').slice(0, 24);
     a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = `${kd.name}_실거래_${lab}_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.xlsx`;
+    a.download = `${kd.name}_실거래_${lab}_${isoDate(new Date()).replace(/-/g, '')}.xlsx`;
     document.body.appendChild(a);
     a.click();
     a.remove();

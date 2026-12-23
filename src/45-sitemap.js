@@ -2,12 +2,12 @@
 // 개발계획·정비구역 경계는 공개 API가 없어 넣지 않는다. 필요하면 따로 만든 위치도 그림을 '위치도 넣기'로 골라 이 쪽을 바꾼다.
 const SM = { W: 1600, H: 706, MPP: 1.5, K: 2 }; // 논리 크기(px), 1px당 m, 그림 배율. 비율은 PPT 본문 폭 12.23 x 5.4in
 const SM_HOSTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-const SM_CACHE = new Map(); // '위도,경도' -> OSM 자료 (이 화면을 여는 동안만)
+const SM_CACHE = new Map(); // '위도,경도' -> OSM 자료. 한 곳이 수 MB라 최근 SM_KEEP개만 둔다
+const SM_KEEP = 3;
 let SM_MISS = false; // 지도 자료를 못 받아 입지현황 쪽을 뺐는지 (완료 문구에 알림)
 let SM_FILE = null; // 사용자가 고른 위치도 { data, w, h, sat, lat, lon, name }
 async function smFetch(c) {
   const key = c.lat.toFixed(5) + ',' + c.lon.toFixed(5);
-  if (SM_CACHE.has(key)) return SM_CACHE.get(key);
   const dy = ((SM.H / 2) * SM.MPP + 60) / 111000,
     dx = ((SM.W / 2) * SM.MPP + 60) / (111000 * Math.cos((c.lat * Math.PI) / 180)),
     B = `(${(c.lat - dy).toFixed(6)},${(c.lon - dx).toFixed(6)},${(c.lat + dy).toFixed(6)},${(c.lon + dx).toFixed(6)})`;
@@ -19,6 +19,7 @@ async function smFetch(c) {
   return smQuery(key, q, 45000);
 }
 async function smQuery(key, q, ms) {
+  if (SM_CACHE.has(key)) return SM_CACHE.get(key);
   let last = null;
   for (const h of SM_HOSTS) {
     const ac = new AbortController(),
@@ -29,6 +30,7 @@ async function smQuery(key, q, ms) {
       const j = await r.json();
       if (j.elements && j.elements.length) {
         SM_CACHE.set(key, j.elements);
+        while (SM_CACHE.size > SM_KEEP) SM_CACHE.delete(SM_CACHE.keys().next().value);
         return j.elements;
       }
       throw new Error(j.remark || '자료 없음');
@@ -220,6 +222,60 @@ function smKit(g, W, H, FN) {
   };
   return { used, free, label, font, pill };
 }
+// 그림판: 배율 K로 만든 캔버스와 선·면 도구 (입지현황 지도와 단지 분포 지도가 같이 쓴다)
+const SM_FONT = "'Malgun Gothic','맑은 고딕','Apple SD Gothic Neo','Noto Sans KR','Noto Sans CJK KR',sans-serif";
+function smBoard(W, H, K, px) {
+  const cv = document.createElement('canvas');
+  cv.width = W * K;
+  cv.height = H * K;
+  const g = cv.getContext('2d');
+  g.scale(K, K);
+  g.lineJoin = g.lineCap = 'round';
+  g.fillStyle = '#F6F6F6';
+  g.fillRect(0, 0, W, H);
+  // 도형 좌표는 여러 번 쓰이므로 한 번만 계산한다
+  const RC = new Map(),
+    rings = e => {
+      if (!RC.has(e)) RC.set(e, smRings(e, px));
+      return RC.get(e);
+    };
+  const path = (pts, close) => {
+    pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
+    if (close) g.closePath();
+  };
+  const fill = (e, col, st) => {
+    g.beginPath();
+    rings(e).forEach(r => path(r, true));
+    g.fillStyle = col;
+    g.fill('evenodd');
+    if (st) {
+      g.strokeStyle = st;
+      g.lineWidth = 0.5;
+      g.stroke();
+    }
+  };
+  const strokeAll = (ws, w, col) => {
+    g.lineWidth = w;
+    g.strokeStyle = col;
+    ws.forEach(r => {
+      g.beginPath();
+      path(r);
+      g.stroke();
+    });
+  };
+  // 그림을 꺼내고 캔버스 메모리(수십 MB)를 바로 돌려준다
+  const done = () => {
+    const data = cv.toDataURL('image/jpeg', 0.9);
+    cv.width = cv.height = 0;
+    return data;
+  };
+  return { g, rings, path, fill, strokeAll, done };
+}
+const smSpan = a => {
+  const x = a.map(p => p[0]),
+    y = a.map(p => p[1]);
+  return Math.hypot(maxOf(x) - minOf(x), maxOf(y) - minOf(y));
+};
 function smRails(solid, px, sido, MPP) {
   const T = e => e.tags || {};
   const rails = solid.filter(e => T(e).railway && T(e).railway !== 'station'),
@@ -271,44 +327,20 @@ async function siteMapImage(c, sido) {
     CY = H / 2 + 8,
     px = p => [CX + (p.lon - c.lon) * kx, CY - (p.lat - c.lat) * ky],
     R500 = 500 / MPP;
-  const cv = document.createElement('canvas');
-  cv.width = W * K;
-  cv.height = H * K;
-  const g = cv.getContext('2d');
-  g.scale(K, K);
-  g.lineJoin = g.lineCap = 'round';
-  const FN = "'Malgun Gothic','맑은 고딕','Apple SD Gothic Neo','Noto Sans KR','Noto Sans CJK KR',sans-serif";
+  const { g, rings, path, fill, strokeAll, done } = smBoard(W, H, K, px);
   const T = e => e.tags || {},
     nm = e => T(e)['name:ko'] || T(e).name || '';
-  const path = (pts, close) => {
-    pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
-    if (close) g.closePath();
-  };
-  const fill = (e, col, st) => {
-    g.beginPath();
-    smRings(e, px).forEach(r => path(r, true));
-    g.fillStyle = col;
-    g.fill('evenodd');
-    if (st) {
-      g.strokeStyle = st;
-      g.lineWidth = 0.5;
-      g.stroke();
-    }
-  };
   const area = e =>
     e.type === 'node'
       ? 0
-      : smRings(e, px).reduce((s, r) => s + Math.abs(r.reduce((a, p, i) => a + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0)) / 2, 0) * MPP * MPP;
+      : rings(e).reduce((s, r) => s + Math.abs(r.reduce((a, p, i) => a + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0)) / 2, 0) * MPP * MPP;
   // 화면 안에 보이는 부분의 가운데
   const mid = e => {
-    const r = smRings(e, px).flat(),
+    const r = rings(e).flat(),
       x = r.map(p => Math.max(0, Math.min(W, p[0]))),
       y = r.map(p => Math.max(0, Math.min(H, p[1])));
-    return [(Math.min(...x) + Math.max(...x)) / 2, (Math.min(...y) + Math.max(...y)) / 2];
+    return [(minOf(x) + maxOf(x)) / 2, (minOf(y) + maxOf(y)) / 2];
   };
-  // 바탕
-  g.fillStyle = '#F6F6F6';
-  g.fillRect(0, 0, W, H);
   const solid = D.filter(e => e.type !== 'node');
   for (const e of solid) if (/^(wood)$/.test(T(e).natural || '') || /forest|grass/.test(T(e).landuse || '')) fill(e, '#E9F0E9');
   const water = solid.filter(e => /water/.test(T(e).natural || '') || T(e).waterway === 'riverbank');
@@ -318,7 +350,7 @@ async function siteMapImage(c, sido) {
   for (const e of roads) {
     const w = HW[T(e).highway];
     g.beginPath();
-    path(smRings(e, px)[0]);
+    path(rings(e)[0]);
     g.lineWidth = w;
     g.strokeStyle = w > 6 ? '#DDDEE1' : '#FFFFFF';
     g.stroke();
@@ -355,19 +387,10 @@ async function siteMapImage(c, sido) {
   g.setLineDash([]);
   // 철도
   const lines = smRails(solid, px, sido, MPP);
-  const strokeAll = (ws, w, col) => {
-    g.lineWidth = w;
-    g.strokeStyle = col;
-    ws.forEach(r => {
-      g.beginPath();
-      path(r);
-      g.stroke();
-    });
-  };
   lines.filter(o => !o.l).forEach(o => strokeAll(o.w, 2.5, '#A9AFB8'));
   lines.filter(o => o.l).forEach(o => strokeAll(o.w, 9, '#FFFFFF'));
   lines.filter(o => o.l).forEach(o => strokeAll(o.w, 5, o.l[1]));
-  const { used, label, font, pill } = smKit(g, W, H, FN);
+  const { used, label, font, pill } = smKit(g, W, H, SM_FONT);
   used.push([CX - 45, CY - 66, CX + 45, CY + 20]);
   const st = smStations(D, px, lines, MPP, CX, CY);
   st.sort((a, b) => a.d - b.d);
@@ -400,11 +423,10 @@ async function siteMapImage(c, sido) {
   const rl = {};
   for (const e of roads) {
     if (!/trunk$|primary$|secondary$/.test(T(e).highway) || !nm(e) || /길$/.test(nm(e))) continue;
-    smRings(e, px)[0].filter(inBox).forEach(p => (rl[nm(e)] = rl[nm(e)] || []).push(p));
+    rings(e)[0].filter(inBox).forEach(p => (rl[nm(e)] = rl[nm(e)] || []).push(p));
   }
-  const span = a => Math.hypot(Math.max(...a.map(p => p[0])) - Math.min(...a.map(p => p[0])), Math.max(...a.map(p => p[1])) - Math.min(...a.map(p => p[1])));
   Object.entries(rl)
-    .sort((a, b) => span(b[1]) - span(a[1]))
+    .sort((a, b) => smSpan(b[1]) - smSpan(a[1]))
     .slice(0, 5)
     .forEach(([n, a]) => {
       const c2 = a.slice().sort((p, q) => Math.abs(Math.hypot(p[0] - CX, p[1] - CY) - 420) - Math.abs(Math.hypot(q[0] - CX, q[1] - CY) - 420));
@@ -425,7 +447,7 @@ async function siteMapImage(c, sido) {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText('SITE', CX, CY - 36);
-  return { data: cv.toDataURL('image/jpeg', 0.9) };
+  return { data: done() };
 }
 // 고른 위치도 그림 읽기. 위치도 양식(16:9, 흰 여백에 제목)이면 제목을 빼고 지도 부분만 쓴다
 async function smReadFile(file) {
@@ -445,7 +467,8 @@ async function smReadFile(file) {
     cv.height = 90;
     let g = cv.getContext('2d', { willReadFrequently: true });
     g.drawImage(im, 0, 0, 160, 90);
-    const white = (x, y) => [...g.getImageData(x, y, 1, 1).data].slice(0, 3).every(v => v > 250);
+    const small = g.getImageData(0, 0, 160, 90).data,
+      white = (x, y) => [0, 1, 2].every(k => small[(y * 160 + x) * 4 + k] > 250);
     let form = Math.abs(w / h - 16 / 9) < 0.02;
     for (let y = 0; form && y < 90; y++) if (!white(1, y) || !white(158, y)) form = false;
     for (let x = 0; form && x < 160; x += 3) if (!white(x, 0)) form = false;
@@ -453,19 +476,19 @@ async function smReadFile(file) {
       z = Math.min(1, 3200 / (w * sw));
     cv.width = Math.round(w * sw * z);
     cv.height = Math.round(h * sh * z);
-    g = cv.getContext('2d', { willReadFrequently: true });
+    g = cv.getContext('2d');
     g.fillStyle = '#fff';
     g.fillRect(0, 0, cv.width, cv.height);
     g.drawImage(im, w * sx, h * sy, w * sw, h * sh, 0, 0, cv.width, cv.height);
-    // 바탕이 어두우면 위성사진으로 보고 출처를 덧붙인다
-    const px = g.getImageData(0, 0, cv.width, cv.height).data;
+    // 바탕이 어두우면 위성사진으로 보고 출처를 덧붙인다 (밝기는 줄인 그림에서 지도 부분만 본다)
     let s = 0,
       n = 0;
-    for (let i = 0; i < px.length; i += 4 * 997) {
-      s += px[i] + px[i + 1] + px[i + 2];
-      n += 3;
-    }
-    return { data: cv.toDataURL('image/jpeg', 0.92), w: cv.width, h: cv.height, sat: form && s / n < 130 };
+    if (form)
+      for (let y = 11; y < 86; y++)
+        for (let x = 6; x < 154; x++, n += 3) for (let k = 0; k < 3; k++) s += small[(y * 160 + x) * 4 + k];
+    const out = { data: cv.toDataURL('image/jpeg', 0.92), w: cv.width, h: cv.height, sat: form && s / n < 130 };
+    cv.width = cv.height = 0;
+    return out;
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -523,7 +546,7 @@ async function addSiteMapSlide(K, env) {
     txt = [cnt([env.sub], '지하철역'), cnt([env.el, env.mi, env.hi], '초·중·고'), cnt([env.park], '공원')].filter(Boolean).join(', '),
     head = '사업지 주변 입지현황' + (txt ? `: 반경 500m 안 ${txt}` : '');
   SM_MISS = false;
-  status('기초자료 준비 중… 입지현황 지도');
+  reportStep('기초자료 준비 중… 입지현황 지도');
   if (f) {
     const w = Math.min(LW, (bh * f.w) / f.h),
       h = (w * f.h) / f.w,

@@ -3,16 +3,7 @@
 // 범위: 대상지 반경(화면에서 고른 반경에서 시작, 준공 5년 이내 단지가 3개 미만이면 최대 3km까지 자동 확대). 준공 5년 이내 → 10년 이내 → 전체.
 // 분양: 청약홈 공고 중 최근 2년·반경 3km 이내(없으면 같은 시·군 가까운 순 3건)를 단지 요약과 함께 위치도·분양 슬라이드에 넣는다.
 // 실거래: 단지별 최근 1년, 1년 내 거래가 없으면 최근 2년. 단지별 면적타입 요약(최고·최저·중위·평균)과 최근 5건.
-function loadScript(src) {
-  return new Promise((res, rej) => {
-    if (window.PptxGenJS) return res();
-    const el = document.createElement('script');
-    el.src = src;
-    el.onload = res;
-    el.onerror = () => rej(new Error('PPT 라이브러리를 불러오지 못했어요.'));
-    document.head.appendChild(el);
-  });
-}
+const loadPptLib = () => loadLib('https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js', 'PptxGenJS', 'PPT 라이브러리를 불러오지 못했어요.');
 // 위치도: OpenStreetMap 배경 위에 대상지와 비교 단지를 번호로 찍어 이미지로 만든다. 배경을 못 받으면 배경 없이 위치 관계만 그린다.
 async function mapImage(center, pts, W, H, pts2) {
   pts2 = pts2 || [];
@@ -38,6 +29,9 @@ async function mapImage(center, pts, W, H, pts2) {
     g.fillRect(0, 0, W, H);
     let got = 0;
     if (withTiles) {
+      const cols = Math.floor((ox + W) / 256) - Math.floor(ox / 256) + 1,
+        lines = Math.floor((oy + H) / 256) - Math.floor(oy / 256) + 1;
+      if (cols * lines > 60) return null; // 너무 많으면 받기 전에 그만둔다
       const jobs = [];
       for (let tx = Math.floor(ox / 256); tx <= Math.floor((ox + W) / 256); tx++)
         for (let ty = Math.floor(oy / 256); ty <= Math.floor((oy + H) / 256); ty++)
@@ -61,7 +55,6 @@ async function mapImage(center, pts, W, H, pts2) {
               im.src = `https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`;
             }),
           );
-      if (jobs.length > 60) return null;
       await Promise.all(jobs);
       g.fillStyle = 'rgba(255,255,255,.28)';
       g.fillRect(0, 0, W, H);
@@ -303,8 +296,6 @@ function reportKit(pres, src) {
 /* ---------- 아파트·오피스텔 시장조사 PPT가 같이 쓰는 조회·쪽 부품 ----------
    두 PPT에서 모양이 같은 쪽(위치도·추이·요약표·단지/건물별 본문·조사 기준·기준과 한계)과 준비 단계(건물 정보·주변 분양)를 여기 둔다.
    아파트/오피스텔에서 다른 것은 글자(명칭·단위)와 평당가 계산뿐이라 인자로 받는다. 한쪽만 고치면 다른 쪽도 같이 바뀐다. */
-const distTxt = d => (d < 1000 ? Math.round(d) + 'm' : (d / 1000).toFixed(1) + 'km'); // 대상지에서 거리
-const radiusTxt = v => (v >= 1000 ? v / 1000 + 'km' : v + 'm'); // 조사 반경
 const ymLabel = m => String(m).slice(2, 4) + '.' + String(m).slice(4); // 202601 → 26.01
 // 최근 cnt개월 연월(오래된 달부터): [202412, …, 202611]
 function recentMonths(cnt) {
@@ -324,11 +315,12 @@ async function fillBld(list, keyOf, fetchOne, label) {
   await pool(list, 3, async x => {
     if (bldErr) return;
     try {
-      BLDC.put(keyOf(x), await fetchOne(x));
+      const v = await fetchOne(x);
+      BLDC.put(keyOf(x), v, v && v.temp);
     } catch (e) {
-      if (e.kind === 'key' || e.kind === 'net') bldErr = e;
+      bldFail(e);
     }
-    status(`${label} ${++dn}/${list.length}`);
+    reportStep(`${label} ${++dn}/${list.length}`);
   });
 }
 // 주변 분양(청약홈): cut2(최근 2년) 이후 공고 중 같은 시·군 → 반경 R(최소 3km) 안 가까운 순 9건, 없으면 가까운 순 3건(far)
@@ -392,15 +384,44 @@ function saleCells(K, i, x, ymNow, top, pp, cr, extra = []) {
     K.cell(cr),
   ];
 }
-// PPT 만들기 공통: 버튼 잠금/풀기, 대상지 행정구역
+// PPT 만들기 공통: 버튼 잠금/풀기, 시작 때의 대상지 기억, 대상지 행정구역
+let REP = null; // 만드는 중인 보고서의 조건 { center, asset, rad }
 function reportBtns(on) {
+  REP = on ? null : { center: S.center, asset: S.asset, rad: S.rad };
+  if (REP) {
+    staleReset();
+    bldReset();
+  }
   for (const id of ['rpt', 'rpt2']) {
     const b = document.getElementById(id);
     if (b) b.disabled = !on;
   }
 }
+// 진행 표시. 만드는 도중 위치·유형·반경을 바꾸면 두 대상지 자료가 한 파일에 섞이므로 여기서 멈춘다
+function reportStep(msg) {
+  if (REP && (REP.center !== S.center || REP.asset !== S.asset || REP.rad !== S.rad)) {
+    sticky('위치·유형·반경이 바뀌어 PPT 만들기를 멈췄어요. 다시 눌러 주세요.');
+    throw new Error('만드는 도중 위치·유형·반경이 바뀌었어요.');
+  }
+  status(msg);
+}
+// 아파트 분양의 대표 주택형: 84㎡(없으면 공급세대가 가장 많은 것) { type: '084.9543A', k: 84, amt: 최고 분양가(만원), su: 공급면적㎡ } + 경쟁률 원자료 cmp
+async function aptSaleMain(r0) {
+  const [mdl, cmp] = await saleData(String(r0.HOUSE_MANAGE_NO)),
+    o = { type: '', k: NaN, amt: 0, su: 0, cmp };
+  if (Array.isArray(mdl) && mdl.length && mdl[0].LTTOT_TOP_AMOUNT !== undefined) {
+    const kOf = z => Math.floor(parseFloat(z.HOUSE_TY) + 1e-6),
+      byS = (a, b) => (+b.SUPLY_HSHLDCO || 0) - (+a.SUPLY_HSHLDCO || 0),
+      m0 = mdl.filter(z => kOf(z) === 84).sort(byS)[0] || mdl.slice().sort(byS)[0];
+    o.type = String(m0.HOUSE_TY || '');
+    o.k = kOf(m0);
+    o.amt = +String(m0.LTTOT_TOP_AMOUNT).replace(/,/g, '') || 0;
+    o.su = parseFloat(m0.SUPLY_AR) || 0;
+  }
+  return o;
+}
 async function reportRegion(label) {
-  status(label + ' 준비 중… 대상지 확인');
+  reportStep(label + ' 준비 중… 대상지 확인');
   const reg = await centerRegion();
   if (!reg || !reg.code) throw new Error('대상지의 행정구역을 확인하지 못했어요.');
   return { reg, code5: String(reg.code).slice(0, 5), d1: reg.region_1depth_name || '', d2: reg.region_2depth_name || '', d3: reg.region_3depth_name || '' };
@@ -605,7 +626,7 @@ async function addDetailSlides(K) {
   const { pres, page, kpi, tbl, cell, TH, chartBase, F, LX, LW, NAVY, sub, MUTE, GOLD, GOLDBG, n, reg, d3 } = K;
   let sl;
   // 입지환경 (카카오 지도 검색)
-  status('기초자료 준비 중… 입지환경 조회');
+  reportStep('기초자료 준비 중… 입지환경 조회');
   {
     const env = await locEnv(S.center),
       er = envRows(env);
@@ -628,7 +649,7 @@ async function addDetailSlides(K) {
   }
   // 인구·세대 (행정안전부 주민등록)
   let popRes = null;
-  status('기초자료 준비 중… 인구·세대 조회');
+  reportStep('기초자료 준비 중… 인구·세대 조회');
   {
     let pd = null,
       perr = '';
@@ -768,9 +789,9 @@ async function addDetailSlides(K) {
       );
     }
   }
-  status('기초자료 준비 중… 연령 구성 조회');
+  reportStep('기초자료 준비 중… 연령 구성 조회');
   await addAgeSlide(K, popRes);
-  status('기초자료 준비 중… 입주예정 조회');
+  reportStep('기초자료 준비 중… 입주예정 조회');
   await addSupplySlide(K, popRes);
 }
 // 표지: 지도 없이 흰 바탕에 제목, 아래쪽에 조사 개요. info = [[항목, 내용, 칸 너비(in)], …]

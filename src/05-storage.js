@@ -81,16 +81,23 @@ const IDB = (() => {
 function kvCache(store, obj, ttl, max) {
   const dirty = new Map();
   let timer = 0;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = 0;
+    if (!dirty.size) return;
+    const p = [...dirty];
+    dirty.clear();
+    IDB.putMany(store, p);
+  };
+  addEventListener('pagehide', flush); // 창을 닫을 때 남은 것을 저장
   return {
-    put(k, v) {
+    // temp: 임시 값(다른 자료로 대신한 값)이라 화면에만 쓰고 저장하지 않는다
+    put(k, v, temp) {
       obj[k] = v;
+      if (temp) return;
       dirty.set(k, { v, t: Date.now() });
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        const p = [...dirty];
-        dirty.clear();
-        IDB.putMany(store, p);
-      }, 800);
+      // 값이 계속 들어와도 0.8초마다 저장한다 (예전에는 매번 미뤄져, 긴 조회 중 창을 닫으면 모두 잃었다)
+      if (!timer) timer = setTimeout(flush, 800);
     },
     async load(legacyKey, keep) {
       const now = Date.now(),
@@ -140,11 +147,20 @@ function monthAge(ym) {
 // 이번 달·지난달도 저장해 두되 평소엔 쓰지 않고, 국토부 서버가 실패했을 때(밤늦게 자주 생김)만 비상용으로 쓴다.
 // 만료된 저장본도 서버 실패 시에는 쓴다. 쓴 횟수와 가장 오래된 저장 시각은 RT_STALE에 모아 상태줄에 알린다.
 const staleOk = e => e && (e.kind === 'net' || e.kind === 'quota' || e.retry);
-async function cachedMonth(kind, f, ym, fetcher) {
-  const age = monthAge(ym),
-    key = MONTH_VER + '|' + kind + '|' + f + '|' + ym;
+const FRESH = 10 * 60000; // 방금(10분 안) 받은 이번 달·지난달 자료는 다시 받지 않는다
+const MPEND = new Map(); // 받는 중인 달: 같은 달을 여러 곳에서 동시에 찾으면 한 번만 받는다
+function cachedMonth(kind, f, ym, fetcher) {
+  const key = MONTH_VER + '|' + kind + '|' + f + '|' + ym;
+  if (!MPEND.has(key))
+    MPEND.set(
+      key,
+      cachedMonthRun(key, monthAge(ym), fetcher).finally(() => MPEND.delete(key)),
+    );
+  return MPEND.get(key);
+}
+async function cachedMonthRun(key, age, fetcher) {
   const hit = await IDB.get('month', key);
-  if (age >= 2 && hit && Date.now() - hit.t < (age <= 3 ? 7 : 30) * DAY) return hit.rows;
+  if (hit && Date.now() - hit.t < (age < 2 ? FRESH : (age <= 3 ? 7 : 30) * DAY)) return hit.rows;
   let rows;
   try {
     rows = await fetcher();

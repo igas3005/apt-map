@@ -32,7 +32,7 @@ function bind() {
     S.hhMax = +$('#hh').value;
     S.ageMax = +$('#age').value;
     recompute();
-    if (S.center) loadBld(S.token);
+    if (S.center) loadBld(S.token); // 아파트 모드에서만 조회한다
   };
   $('#hh').onchange = onFilter;
   $('#age').onchange = onFilter;
@@ -88,7 +88,7 @@ function bind() {
       'PPT 글꼴 <select id="rfont"><option value="ns">나눔스퀘어</option><option value="kp">KoPubWorld돋움</option><option value="mg">맑은 고딕</option></select> <small style="color:#6b7785">보는 PC에 설치된 글꼴만 적용돼요</small>';
     $('.ctrl').appendChild(fl);
     try {
-      $('#rfont').value = localStorage.getItem('rfont') || 'ns';
+      $('#rfont').value = localStorage.getItem('rfont') || 'mg';
     } catch (e) {}
     $('#rfont').onchange = () => {
       try {
@@ -100,6 +100,7 @@ function bind() {
     clearTimeout(deb);
     const q = $('#q').value.trim();
     if (q.length < 2) {
+      sugSeq++;
       $('#sug').style.display = 'none';
       return;
     }
@@ -271,7 +272,10 @@ async function init() {
   if (distOn) setDistrict(true);
   geocoder = new kakao.maps.services.Geocoder();
   places = new kakao.maps.services.Places();
-  kakao.maps.event.addListener(map, 'zoom_changed', () => renderPins());
+  kakao.maps.event.addListener(map, 'zoom_changed', onZoom);
+  kakao.maps.event.addListener(map, 'idle', () => {
+    if (LC.cull && isLC()) renderLCPins(); // 토지·상가 핀이 많을 때: 지도를 옮기면 보이는 곳만 다시 찍는다
+  });
   kakao.maps.event.addListener(map, 'click', ev => {
     const ll = ev.latLng,
       lat = ll.getLat(),

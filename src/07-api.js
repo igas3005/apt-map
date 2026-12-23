@@ -11,19 +11,26 @@ function apiKey() {
 }
 // 한 쪽 요청 → { total, items: [{항목: 값}] } (JSON·XML 모두). 오류는 { kind: 'net' | 'key' | 'api', msg }
 // 국토부·게이트웨이가 잠깐 실패한 경우(게이트웨이 01·04·05·23, HTTP 429·5xx)는 0.8초·2초·4초 쉬고 최대 3번 다시 요청한다.
+// 429는 요청 대기열(00-core.js fetch)이 이미 5번 다시 보낸 뒤라 여기서 또 반복하지 않는다(limit). 접속 끊김·시간 초과(slow)는 한 번만 더 해 본다.
 const API_RETRY_WAIT = [800, 2000, 4000];
+const API_SLOW = () => ({ kind: 'api', msg: '응답 시간 초과', retry: true, slow: true });
 async function apiPageOnce(url, params, keyName) {
   let r;
   try {
     r = await fetch(url + '?' + new URLSearchParams(Object.assign({ [keyName]: apiKey() }, params)));
   } catch (e) {
-    throw { kind: 'net' };
+    throw e && e.name === 'TimeoutError' ? API_SLOW() : { kind: 'net' };
   }
-  const text = await r.text().catch(() => '');
+  let text;
+  try {
+    text = await r.text();
+  } catch (e) {
+    throw API_SLOW(); // 본문을 받다가 끊긴 경우
+  }
   // 게이트웨이 오류 본문(OpenAPI_ServiceResponse)이 있으면 HTTP 상태보다 그 코드를 먼저 본다
   if (/OpenAPI_ServiceResponse|returnReasonCode/.test(text)) return parseAny(text);
   if (r.status === 401 || r.status === 403) throw { kind: 'key', msg: 'HTTP ' + r.status };
-  if (!r.ok) throw { kind: 'api', msg: 'HTTP ' + r.status, retry: r.status === 429 || r.status >= 500 };
+  if (!r.ok) throw { kind: 'api', msg: 'HTTP ' + r.status, retry: r.status === 429 || r.status >= 500, limit: r.status === 429 };
   return parseAny(text);
 }
 async function apiPage(url, params, keyName = 'serviceKey') {
@@ -31,7 +38,8 @@ async function apiPage(url, params, keyName = 'serviceKey') {
     try {
       return await apiPageOnce(url, params, keyName);
     } catch (e) {
-      if (!e || !e.retry || i >= API_RETRY_WAIT.length) throw e;
+      const max = !e || e.limit ? 0 : e.kind === 'net' || e.slow ? 1 : e.retry ? API_RETRY_WAIT.length : 0;
+      if (i >= max) throw e;
       await sleep(API_RETRY_WAIT[i]);
     }
   }
@@ -52,7 +60,7 @@ async function rtMonth(url, f, ym, toRow) {
   try {
     return await rtMonthRows(url, f, ym, toRow, RT_ROWS.get(url) || 1000);
   } catch (e) {
-    if (!e || e.kind !== 'api' || !e.retry || (RT_ROWS.get(url) || 1000) <= 200) throw e;
+    if (!e || e.kind !== 'api' || !e.retry || e.limit || (RT_ROWS.get(url) || 1000) <= 200) throw e;
     RT_ROWS.set(url, 200);
     return rtMonthRows(url, f, ym, toRow, 200);
   }
@@ -114,6 +122,7 @@ function monthOnce(done, pend, key, run) {
 async function ensureMonths({ codes, months, done, pend, run, progress, prefix = '' }) {
   const jobs = [],
     seen = new Set();
+  touchRegions(codes);
   for (const c of codes)
     for (const f of [c].concat(LEGACY[c] || []))
       for (const ym of monthList(months)) {
@@ -123,8 +132,6 @@ async function ensureMonths({ codes, months, done, pend, run, progress, prefix =
           jobs.push([f, ym, k]);
         }
       }
-  RT_STALE.n = 0;
-  RT_STALE.t = 0;
   let err = null,
     n = 0;
   await pool(jobs, 3, async ([f, ym, k]) => {
@@ -140,8 +147,17 @@ async function ensureMonths({ codes, months, done, pend, run, progress, prefix =
   return err;
 }
 
-// 키는 정상인데 국토부 서버가 실패했거나(e.retry) 오늘 호출 한도를 넘은(quota) 경우의 안내 문구
-function rtBusyText(name, e) {
-  if (e.kind === 'quota') return `오늘 ${name} 실거래 API 호출 한도를 넘었어요 (${e.msg || ''}). 내일 다시 검색하거나 조회 기간을 줄여 보세요.`;
-  return `국토부 ${name} 실거래 서버가 응답을 못 했어요 (${e.msg || ''}). 인증키·활용신청은 정상이에요. 국토부 서버는 밤늦게 자주 멈춰요. 낮에 한 번 본 지역은 저장본으로 보여 주지만, 이 지역은 저장본이 없어요. 내일 다시 검색해 보세요.`;
+// 실거래 조회 오류 안내 (아파트·오피스텔·토지·상가 공통). apiName: 공공데이터포털의 활용신청 이름
+function rtErrText(name, apiName, e) {
+  const m = e.msg || '';
+  if (e.kind === 'net')
+    return '브라우저에서 국토부 API에 접속하지 못했어요. 브라우저 보안 정책(CORS)이나 사내 네트워크 차단일 수 있어요. 이 문구를 그대로 알려 주세요.';
+  if (e.kind === 'key')
+    return `${name} 실거래 조회 권한 오류예요 (${m}). 인증키가 맞는지, 공공데이터포털에서 「${apiName}」 활용신청이 승인됐는지 확인하세요. 승인 직후에는 반영에 시간이 걸릴 수 있어요.`;
+  if (e.kind === 'quota')
+    return `오늘 「${apiName}」 호출 한도를 넘었어요 (${m}). 내일 다시 검색하거나 조회 기간을 줄여 보세요. 이미 받은 달은 저장돼 있어 다음엔 덜 불러요.`;
+  if (e.limit) return '국토부 API가 요청이 너무 많다며 거절했어요 (HTTP 429). 잠시 뒤 다시 검색해 보세요. 계속되면 오늘 호출 한도를 넘은 것일 수 있어요.';
+  if (e.retry)
+    return `국토부 ${name} 실거래 서버가 응답을 못 했어요 (${m}). 인증키·활용신청은 정상이에요. 국토부 서버는 밤늦게 자주 멈춰요. 낮에 한 번 본 지역은 저장본으로 보여 주지만, 이 지역은 저장본이 없어요. 내일 다시 검색해 보세요.`;
+  return `${name} 실거래 조회 오류: ${m || e.message || '알 수 없음'} — 이 문구를 그대로 알려 주세요.`;
 }
