@@ -599,7 +599,7 @@ function methodSlide(K, lines) {
   );
   return sl;
 }
-// 상세자료에만 들어가는 쪽: 입지환경·인구·연령·입주예정. 아파트·오피스텔 PPT가 같이 쓴다.
+// 상세자료에만 들어가는 쪽: 입지현황 지도(45-sitemap.js)·입지환경·인구·연령·입주예정. 아파트·오피스텔 PPT가 같이 쓴다.
 // K: reportKit 결과 + { reg(법정동 코드 정보), d2(시군구), d3(읍면동), sido }
 async function addDetailSlides(K) {
   const { pres, page, kpi, tbl, cell, TH, chartBase, F, LX, LW, NAVY, sub, MUTE, GOLD, GOLDBG, n, reg, d3 } = K;
@@ -609,6 +609,7 @@ async function addDetailSlides(K) {
   {
     const env = await locEnv(S.center),
       er = envRows(env);
+    await addSiteMapSlide(K, env);
     sl = page(er.head, 'LOCATION ENVIRONMENT');
     const mk = rows =>
       [['구분', '시설', '이름', '거리', '도보'].map(TH)].concat(

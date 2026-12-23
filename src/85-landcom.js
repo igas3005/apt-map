@@ -561,9 +561,9 @@ function setupLCControls(a) {
     $('#lcopt').innerHTML = k.opts.map(x => `<option value="${x.k}">${x.t}</option>`).join('');
     $('#lcopt').value = LC.opt[a];
   }
-  for (const id of ['rpt', 'rpt2', 'rfl']) {
+  for (const id of ['rpt', 'rpt2', 'rfl', 'smbox']) {
     const e = document.getElementById(id);
-    if (e) e.style.display = lc ? 'none' : '';
+    if (e) e.style.display = lc ? 'none' : id === 'smbox' ? 'flex' : '';
   }
   const tabs = document.querySelector('.tabs');
   if (tabs) tabs.style.display = lc ? 'none' : '';

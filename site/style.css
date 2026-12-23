@@ -19,9 +19,9 @@ button.pri{background:var(--accent);border-color:var(--accent);color:#fff}
 .sug div{padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--line)}
 .sug div:last-child{border-bottom:0}.sug div:hover,.sug div.on{background:var(--accent-soft)}
 .sug small{display:block;color:var(--mute)}
-.ctrl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.ctrl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
 .ctrl label{display:flex;flex-direction:column;font-size:11.5px;color:var(--mute);gap:2px}
-.ctrl select{padding:6px 8px;font-size:13px;color:var(--ink)}
+.ctrl select{min-width:0;padding:6px 8px;font-size:13px;color:var(--ink)}
 .status{margin-top:8px;font-size:12.5px;color:var(--mute);min-height:18px}
 .status.err{color:var(--warn);background:var(--warn-bg);border-radius:8px;padding:8px 10px}
 .item{padding:10px 14px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;gap:10px;align-items:flex-start}

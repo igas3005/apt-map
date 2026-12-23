@@ -3,6 +3,7 @@
 function setCenter(lat, lon, label, o) {
   o = o || {};
   S.center = { lat, lon, label };
+  smLabel();
   S.sel = null;
   $('#detail').hidden = true;
   xsel = null;
