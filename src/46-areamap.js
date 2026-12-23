@@ -1,8 +1,7 @@
-// 단지 분포 지도(기초·상세자료 3쪽)와 표지 지도: 입지현황 지도와 같은 색·글씨로 넓은 범위를 그린다.
+// 단지 분포 지도(기초·상세자료 3쪽): 입지현황 지도와 같은 색·글씨로 넓은 범위를 그린다.
 // 지도 자료(Overpass)를 못 받으면 예전 방식(mapImage, 지도 타일)으로 대신한다.
 const AM_W = 1200,
-  AM_H = 805, // 3쪽 그림 칸 8.05 x 5.4in
-  AM_COVER = { W: 1200, H: 1074 }; // 표지 그림 칸 8.383 x 7.5in
+  AM_H = 805; // 3쪽 그림 칸 8.05 x 5.4in
 async function amFetch(b, mpp) {
   const B = `(${b.map(v => v.toFixed(5)).join(',')})`,
     minor = mpp <= 5.5 ? '|residential|unclassified|living_street' : '',
@@ -40,7 +39,7 @@ function amSpread(ms, fixed, W, H) {
     if (!moved) break;
   }
 }
-function amDraw(D, o, view, center, marks, sido) {
+function amDraw(D, view, center, marks, sido) {
   const { W, H, mpp } = view,
     K = 2,
     kx = (111320 * Math.cos((view.lat * Math.PI) / 180)) / mpp,
@@ -205,7 +204,7 @@ async function reportMaps(center, pts, pts2, sido) {
   try {
     const D = await amFetch(a, mpp),
       marks = pts.map((p, i) => ({ lat: p.lat, lon: p.lon, t: String(i + 1) })).concat(pts2.map((p, i) => ({ lat: p.lat, lon: p.lon, t: String.fromCharCode(65 + i), sale: true })));
-    return { data: amDraw(D, {}, main, center, marks, sido), tiles: true };
+    return { data: amDraw(D, main, center, marks, sido), tiles: true };
   } catch (e) {
     return mapImage(center, pts, 1640, 1100, pts2);
   }
