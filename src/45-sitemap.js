@@ -16,10 +16,13 @@ async function smFetch(c) {
     `way[building]${B};way[natural~"^(water|wood)$"]${B};relation[natural~"^(water|wood)$"]${B};way[waterway=riverbank]${B};way[leisure~"^(park|garden|stadium)$"]${B};relation[leisure~"^(park|garden|stadium)$"]${B};` +
     `way[landuse~"^(forest|grass)$"]${B};nwr[amenity~"^(school|university|hospital|townhall)$"][name]${B};nwr[shop~"^(mall|department_store|supermarket)$"][name]${B};` +
     `way[railway~"^(subway|light_rail|rail)$"][!service]${B};node[railway~"^(station|halt)$"][name]${B};);out body geom;`;
+  return smQuery(key, q, 45000);
+}
+async function smQuery(key, q, ms) {
   let last = null;
   for (const h of SM_HOSTS) {
     const ac = new AbortController(),
-      to = setTimeout(() => ac.abort(), 45000);
+      to = setTimeout(() => ac.abort(), ms);
     try {
       const r = await fetch(h, { method: 'POST', body: new URLSearchParams({ data: q }), signal: ac.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -81,6 +84,13 @@ function smLine(name, sido) {
     [/동해선/, '동', '#0054A6'],
   ];
   if (/고속/.test(s)) return null;
+  // 수도권 전철은 지도 자료에 원래 선로 이름으로 올라 있는 구간이 많다
+  const cap = !sido || /서울|경기|인천/.test(sido);
+  if (cap && /경원선|경인선|경부선/.test(s)) return ['1', '#0052A4'];
+  if (cap && /안산선|과천선|진접선/.test(s)) return ['4', '#00A5DE'];
+  if (cap && /일산선/.test(s)) return ['3', '#EF7C1C'];
+  if (cap && /하남선/.test(s)) return ['5', '#996CAC'];
+  if (cap && /별내선/.test(s)) return ['8', '#E6186C'];
   for (const [re, t, c] of T) if (re.test(s)) return [t, c];
   const m = s.match(/(\d)\s*호선/);
   if (!m) return null;
@@ -137,6 +147,111 @@ function smThin(ways, near) {
     if (o && o[0] > 0.5 && o[0] < near * 1.8) acc.push([p, o[1]]);
   }
   return acc;
+}
+// 글자·역 이름표 그리기 도구 (입지현황 지도와 단지 분포 지도가 같이 쓴다)
+function smKit(g, W, H, FN) {
+  // 글자 자리: 겹치면 옆자리를 찾고, 없으면 적지 않는다
+  const used = [];
+  const free = b => b[0] > 6 && b[1] > 6 && b[2] < W - 6 && b[3] < H - 6 && !used.some(u => b[0] < u[2] + 4 && b[2] > u[0] - 4 && b[1] < u[3] + 3 && b[3] > u[1] - 3);
+  const font = (s, b) => (g.font = `${b ? 'bold ' : ''}${s}px ${FN}`);
+  const label = (t, p, size, col, bold, tries) => {
+    font(size, bold);
+    const w = g.measureText(t).width,
+      h = size * 1.15;
+    for (const [dx, dy] of tries || [[0, 0], [0, h], [0, -h], [w * 0.6, 0], [-w * 0.6, 0]]) {
+      const x = p[0] + dx,
+        y = p[1] + dy,
+        b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
+      if (!free(b)) continue;
+      used.push(b);
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.lineWidth = 4;
+      g.strokeStyle = 'rgba(255,255,255,.88)';
+      g.strokeText(t, x, y);
+      g.fillStyle = col;
+      g.fillText(t, x, y);
+      return true;
+    }
+    return false;
+  };
+  const pill = (s, fs) => {
+    const k = fs / 20;
+    font(fs, true);
+    const tw = g.measureText(s.name).width,
+      w = s.lines.length * 23 * k + tw + 22 * k,
+      h = 32 * k;
+    const spot = [[14 * k, 12 * k], [14 * k, -44 * k], [-w - 14 * k, 12 * k], [-w - 14 * k, -44 * k], [-w / 2, 16 * k], [-w / 2, -48 * k]].map(([dx, dy]) => [s.p[0] + dx, s.p[1] + dy]).find(([x, y]) => free([x, y, x + w, y + h]));
+    if (spot) {
+      const [x, y] = spot;
+      used.push([x, y, x + w, y + h]);
+      g.beginPath();
+      g.roundRect(x, y, w, h, h / 2);
+      g.fillStyle = '#fff';
+      g.fill();
+      g.lineWidth = 1;
+      g.strokeStyle = '#C9CED5';
+      g.stroke();
+      let bx = x + 19 * k;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      for (const [t, col] of s.lines) {
+        g.beginPath();
+        g.arc(bx, y + h / 2, 10 * k, 0, 6.2832);
+        g.fillStyle = col;
+        g.fill();
+        g.fillStyle = '#fff';
+        font(13 * k, true);
+        g.fillText(t, bx, y + h / 2 + 1);
+        bx += 23 * k;
+      }
+      font(fs, true);
+      g.fillStyle = '#2A2F38';
+      g.textAlign = 'left';
+      g.fillText(s.name, x + (10 + s.lines.length * 23 + (s.lines.length ? 0 : 1)) * k, y + h / 2 + 1);
+    }
+    g.beginPath();
+    g.arc(s.p[0], s.p[1], 7.5 * k, 0, 6.2832);
+    g.fillStyle = '#fff';
+    g.fill();
+    g.lineWidth = 3.2 * k;
+    g.strokeStyle = '#2A2F38';
+    g.stroke();
+  };
+  return { used, free, label, font, pill };
+}
+function smRails(solid, px, sido, MPP) {
+  const T = e => e.tags || {};
+  const rails = solid.filter(e => T(e).railway && T(e).railway !== 'station'),
+    byLine = new Map();
+  for (const e of rails) {
+    const l = smLine(T(e).name || T(e).ref, sido);
+    if (!l && T(e).railway !== 'rail') continue;
+    const key = l ? l[0] + l[1] : '-';
+    if (!byLine.has(key)) byLine.set(key, { l, w: [] });
+    byLine.get(key).w.push(smRings(e, px)[0]);
+  }
+  return [...byLine.values()].map(o => ({ l: o.l, w: smThin(o.w, 34 / MPP) }));
+}
+function smStations(D, px, lines, MPP, CX, CY) {
+  // 역: 같은 이름은 하나로, 100m 안을 지나는 노선을 배지로
+  const st = [];
+  for (const e of D.filter(e => e.type === 'node' && /station|halt/.test((e.tags || {}).railway || ''))) {
+    const name = String((e.tags || {})['name:ko'] || (e.tags || {}).name || '').replace(/\s*\(.*\)$/, '').replace(/역$/, '') + '역',
+      p = px(e),
+      o = st.find(s => s.name === name && Math.hypot(s.p[0] - p[0], s.p[1] - p[1]) < 400 / MPP);
+    if (o) o.all.push(p);
+    else st.push({ name, p, all: [p] });
+  }
+  for (const s of st) {
+    s.p = [0, 1].map(i => s.all.reduce((a, p) => a + p[i], 0) / s.all.length);
+    s.d = Math.hypot(s.p[0] - CX, s.p[1] - CY) * MPP;
+    // 표시 점은 가장 가까운 노선 위로 옮긴다
+    const on = lines.flatMap(o => o.w.flat()).map(q => [Math.hypot(q[0] - s.p[0], q[1] - s.p[1]), q]).sort((a, b) => a[0] - b[0])[0];
+    s.lines = lines.filter(o => o.l && o.w.some(r => r.some(q => s.all.some(p => Math.hypot(q[0] - p[0], q[1] - p[1]) < 100 / MPP)))).map(o => o.l);
+    if (on && on[0] < 90 / MPP) s.p = on[1];
+  }
+  return st;
 }
 function smShort(n) {
   const M = { Homeplus: '홈플러스', 'E-Mart': '이마트', Emart: '이마트', 'Lotte Mart': '롯데마트', Costco: '코스트코' };
@@ -239,16 +354,7 @@ async function siteMapImage(c, sido) {
   g.stroke();
   g.setLineDash([]);
   // 철도
-  const rails = solid.filter(e => T(e).railway && T(e).railway !== 'station'),
-    byLine = new Map();
-  for (const e of rails) {
-    const l = smLine(T(e).name || T(e).ref, sido);
-    if (!l && T(e).railway !== 'rail') continue;
-    const key = l ? l[0] + l[1] : '-';
-    if (!byLine.has(key)) byLine.set(key, { l, w: [] });
-    byLine.get(key).w.push(smRings(e, px)[0]);
-  }
-  const lines = [...byLine.values()].map(o => ({ l: o.l, w: smThin(o.w, 34 / MPP) }));
+  const lines = smRails(solid, px, sido, MPP);
   const strokeAll = (ws, w, col) => {
     g.lineWidth = w;
     g.strokeStyle = col;
@@ -261,93 +367,13 @@ async function siteMapImage(c, sido) {
   lines.filter(o => !o.l).forEach(o => strokeAll(o.w, 2.5, '#A9AFB8'));
   lines.filter(o => o.l).forEach(o => strokeAll(o.w, 9, '#FFFFFF'));
   lines.filter(o => o.l).forEach(o => strokeAll(o.w, 5, o.l[1]));
-  // 글자 자리: 겹치면 옆자리를 찾고, 없으면 적지 않는다
-  const used = [[CX - 45, CY - 66, CX + 45, CY + 20]];
-  const free = b => b[0] > 6 && b[1] > 6 && b[2] < W - 6 && b[3] < H - 6 && !used.some(u => b[0] < u[2] + 4 && b[2] > u[0] - 4 && b[1] < u[3] + 3 && b[3] > u[1] - 3);
-  const font = (s, b) => (g.font = `${b ? 'bold ' : ''}${s}px ${FN}`);
-  const label = (t, p, size, col, bold, tries) => {
-    font(size, bold);
-    const w = g.measureText(t).width,
-      h = size * 1.15;
-    for (const [dx, dy] of tries || [[0, 0], [0, h], [0, -h], [w * 0.6, 0], [-w * 0.6, 0]]) {
-      const x = p[0] + dx,
-        y = p[1] + dy,
-        b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
-      if (!free(b)) continue;
-      used.push(b);
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.lineWidth = 4;
-      g.strokeStyle = 'rgba(255,255,255,.88)';
-      g.strokeText(t, x, y);
-      g.fillStyle = col;
-      g.fillText(t, x, y);
-      return true;
-    }
-    return false;
-  };
-  // 역: 같은 이름은 하나로, 100m 안을 지나는 노선을 배지로
-  const st = [];
-  for (const e of D.filter(e => e.type === 'node' && /station|halt/.test(T(e).railway || ''))) {
-    const name = nm(e).replace(/\s*\(.*\)$/, '').replace(/역$/, '') + '역',
-      p = px(e),
-      o = st.find(s => s.name === name && Math.hypot(s.p[0] - p[0], s.p[1] - p[1]) < 400 / MPP);
-    if (o) o.all.push(p);
-    else st.push({ name, p, all: [p] });
-  }
-  for (const s of st) {
-    s.p = [0, 1].map(i => s.all.reduce((a, p) => a + p[i], 0) / s.all.length);
-    s.d = Math.hypot(s.p[0] - CX, s.p[1] - CY) * MPP;
-    // 표시 점은 가장 가까운 노선 위로 옮긴다
-    const on = lines.flatMap(o => o.w.flat()).map(q => [Math.hypot(q[0] - s.p[0], q[1] - s.p[1]), q]).sort((a, b) => a[0] - b[0])[0];
-    s.lines = lines.filter(o => o.l && o.w.some(r => r.some(q => s.all.some(p => Math.hypot(q[0] - p[0], q[1] - p[1]) < 100 / MPP)))).map(o => o.l);
-    if (on && on[0] < 90 / MPP) s.p = on[1];
-  }
+  const { used, label, font, pill } = smKit(g, W, H, FN);
+  used.push([CX - 45, CY - 66, CX + 45, CY + 20]);
+  const st = smStations(D, px, lines, MPP, CX, CY);
   st.sort((a, b) => a.d - b.d);
   const seen = st.filter(s => inBox(s.p));
   for (const s of seen) used.push([s.p[0] - 9, s.p[1] - 9, s.p[0] + 9, s.p[1] + 9]);
-  for (const s of seen) {
-    font(20, true);
-    const tw = g.measureText(s.name).width,
-      w = s.lines.length * 23 + tw + 22,
-      h = 32;
-    const spot = [[14, 12], [14, -44], [-w - 14, 12], [-w - 14, -44], [-w / 2, 16], [-w / 2, -48]].map(([dx, dy]) => [s.p[0] + dx, s.p[1] + dy]).find(([x, y]) => free([x, y, x + w, y + h]));
-    if (spot) {
-      const [x, y] = spot;
-      used.push([x, y, x + w, y + h]);
-      g.beginPath();
-      g.roundRect(x, y, w, h, 16);
-      g.fillStyle = '#fff';
-      g.fill();
-      g.lineWidth = 1;
-      g.strokeStyle = '#C9CED5';
-      g.stroke();
-      let bx = x + 19;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      for (const [t, col] of s.lines) {
-        g.beginPath();
-        g.arc(bx, y + h / 2, 10, 0, 6.2832);
-        g.fillStyle = col;
-        g.fill();
-        g.fillStyle = '#fff';
-        font(13, true);
-        g.fillText(t, bx, y + h / 2 + 1);
-        bx += 23;
-      }
-      font(20, true);
-      g.fillStyle = '#2A2F38';
-      g.textAlign = 'left';
-      g.fillText(s.name, x + 10 + s.lines.length * 23 + (s.lines.length ? 0 : 1), y + h / 2 + 1);
-    }
-    g.beginPath();
-    g.arc(s.p[0], s.p[1], 7.5, 0, 6.2832);
-    g.fillStyle = '#fff';
-    g.fill();
-    g.lineWidth = 3.2;
-    g.strokeStyle = '#2A2F38';
-    g.stroke();
-  }
+  seen.forEach(s => pill(s, 20));
   // 노선 위에는 글자를 놓지 않는다
   for (const o of lines) for (const q of o.w.flat()) if (inBox(q)) used.push([q[0] - 5, q[1] - 5, q[0] + 5, q[1] + 5]);
   // 시설 이름 (많아야 12개): 상업시설 → 학교 → 공원 → 공공·의료
