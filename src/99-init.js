@@ -75,10 +75,11 @@ function bind() {
   rb.onclick = () => (S.asset === 'offi' ? makeOffiReport(false) : makeReport(false));
   const rb2 = document.createElement('button');
   rb2.id = 'rpt2';
-  rb2.textContent = '상세자료 PPT 만들기 (입지환경·인구·연령·입주예정 포함, 1~2분 더 걸려요)';
+  rb2.textContent = '상세자료 PPT 만들기 (입지현황 지도·입지환경·인구·연령·입주예정 포함, 1~2분 더 걸려요)';
   rb2.style.cssText = 'grid-column:1/-1;padding:7px';
   $('.ctrl').appendChild(rb2);
   rb2.onclick = () => (S.asset === 'offi' ? makeOffiReport(true) : makeReport(true));
+  smSetup();
   {
     const fl = document.createElement('label');
     fl.id = 'rfl';

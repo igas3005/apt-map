@@ -510,7 +510,7 @@ async function makeOffiReport(detail) {
     await pres.writeFile({
       fileName: `오피스텔 시장조사 ${detail ? '상세' : '기초'}자료_${d2.replace(/\s/g, '')}_${d3}_${today.replace(/\./g, '')}.pptx`,
     });
-    status(`오피스텔 ${detail ? '상세' : '기초'}자료 PPT를 만들었어요. (반경 ${radTxt} ${rows.length}곳, 주변 분양 ${sales.length}건)`);
+    status(`오피스텔 ${detail ? '상세' : '기초'}자료 PPT를 만들었어요. (반경 ${radTxt} ${rows.length}곳, 주변 분양 ${sales.length}건)${detail && SM_MISS ? ' 지도 자료 서버가 응답하지 않아 입지현황 지도 쪽은 빠졌어요.' : ''}`);
   } catch (e) {
     status('오피스텔 ' + (detail ? '상세' : '기초') + '자료 PPT를 만들지 못했어요: ' + (e.message || e.msg || e), true);
   }
