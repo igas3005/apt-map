@@ -163,7 +163,7 @@ async function makeReport(detail) {
       area,
       [
         ['대상지', S.center.label || area],
-        ['조사 범위', `반경 ${radTxt} 아파트 ${cand.length}개 단지 중 ${pick.length}개 (${tier}${tierNote})`],
+        ['조사 범위', `반경 ${radTxt} 아파트 ${cand.length}개 단지 중 ${pick.length}개\n(${tier}${tierNote})`],
         ['주변 분양', `${sales.length}건`],
       ],
     );

@@ -774,15 +774,13 @@ async function addDetailSlides(K) {
   await addSupplySlide(K, popRes);
 }
 // 표지: 왼쪽 남색 면에 제목·조사 개요, 오른쪽은 대상지 지도로 채움. info = [[항목, 내용], …]. 지도를 못 받으면 회청색 면만 둔다
-function coverSlide(K, mi, title, area, info, V) {
-  const { pres, F, FH, HB, NAVY, INK, MUTE, LINE, BG, today } = K,
+function coverSlide(K, mi, title, area, info) {
+  const { pres, F, FH, HB, NAVY, MUTE, BG, today } = K,
     sl = pres.addSlide(),
     R = pres.ShapeType.rect,
     map = mi && mi.tiles && mi.cover,
-    txt = (t, x, y, w, h, o) => sl.addText(t, Object.assign({ x, y, w, h, fontFace: F, fontSize: 11, margin: 0, isTextBox: true, valign: 'top' }, o)),
-    credit = c => map && txt('지도 © OpenStreetMap', 9.8, 7.24, 3.4, 0.16, { fontSize: 7, color: c || MUTE, align: 'right' });
+    txt = (t, x, y, w, h, o) => sl.addText(t, Object.assign({ x, y, w, h, fontFace: F, fontSize: 11, margin: 0, isTextBox: true, valign: 'top' }, o));
   sl.background = { color: 'FFFFFF' };
-  /*VARIANTS*/
   const PW = 4.95,
     TX = 0.6,
     TW = PW - 1.1;
@@ -801,5 +799,5 @@ function coverSlide(K, mi, title, area, info, V) {
   });
   sl.addShape(pres.ShapeType.line, { x: TX, y: 6.55, w: TW, h: 0, line: { color: '4A5F87', width: 0.75 } });
   txt(today, TX, 6.8, TW, 0.25, { fontSize: 10.5, color: 'DCE4F0' });
-  credit();
+  if (map) txt('지도 © OpenStreetMap', 11.75, 7.2, 1.45, 0.2, { fontSize: 7, color: MUTE, align: 'center', valign: 'middle', fill: { color: 'FFFFFF' } });
 }
