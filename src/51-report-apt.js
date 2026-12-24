@@ -703,15 +703,26 @@ async function makeReport(detail) {
     if (detail) {
       // 분양가 포지션 (상세자료 마지막 쪽): 주변 시세·분양가·전매가로 잡은 참고 밴드
       const r10 = v => Math.round(v / 10) * 10,
-        eok = v => (v / 10000).toFixed(1) + '억';
+        eok = v => (v / 10000).toFixed(2) + '억'; // 500만원 단위 금액이 반올림돼 보이지 않게 둘째 자리까지
+      // 비교 분양단지: 공공분양 제외, 84㎡·59㎡ 각각 그 타입의 실제 분양가와 청약 미달률
+      const bandSales = { 84: [], 59: [] },
+        nPublic = sales.filter(x => isPublicSale(x.r0)).length;
+      for (const x of sales.filter(x => !isPublicSale(x.r0)))
+        for (const k of [84, 59]) {
+          let b = null;
+          try {
+            b = await saleBandOf(x.r0, k);
+          } catch (e) {}
+          if (b) bandSales[k].push({ ...b, d: x.d, name: x.r0.HOUSE_NM || '' });
+        }
       const bandOf = k => {
         const ps = pairs1.filter(([r, t]) => bk(t) === k);
         if (ps.length < 3) return null;
         const ref = med(ps.map(([r, t]) => ppy(r, t)));
-        const inR = premOut.filter(z => z.ty === k && z.amt && z.su > 0),
+        const inR = bandSales[k],
           near = inR.filter(z => z.d <= radUsed),
           use = near.length ? near : inR,
-          sp = use.map(z => z.amt / (z.su / PY));
+          weak = use.filter(z => z.short != null && z.short >= BAND_SHORT);
         const pyN = Math.round((use.length ? med(use.map(z => z.su / PY)) : med(ps.map(([r, t]) => (t[1] * (r.ratio || SUPPLY)) / PY))) * 10) / 10; // 세대당 금액의 공급평수: 분양 사례 공급면적 우선, 없으면 비교 단지 거래 기준
         const rs = premOut.filter(z => z.ty === k && z.su > 0 && z.v.length >= 3 && z.d <= radUsed).map(z => z.m / (z.su / PY));
         return {
@@ -719,8 +730,10 @@ async function makeReport(detail) {
           n: ps.length,
           ref,
           pyN,
-          sale: sp.length ? med(sp) : null,
-          saleN: sp.length,
+          sale: bandMid(use), // 0.985 보정·미달 환산까지 반영된 기준안 평당가
+          saleN: use.length,
+          weak,
+          noCmp: use.filter(z => z.short == null).length,
           resale: rs.length ? med(rs) : null,
           resaleN: rs.length,
         };
@@ -728,9 +741,9 @@ async function makeReport(detail) {
       const B84 = bandOf(84),
         B59 = bandOf(59);
       // 확정 기준(2026-12, 12-07 개정): 기준안 = 반경 안 최근 분양단지 최고 분양가 평당가 × 0.985(입지 할인 없음),
+      // 미달 단지(그 타입 미달률 10% 이상)는 분양가 × 0.985를 상단으로 보고 1.05로 나눠 기준안으로 환산(2026-12-24). 공공분양은 제외.
       // 상단 = 기준안 +5%, 하단 = 기준안 −5%. 분양권 전매가·신축 실거래는 확장비를 뺀 값으로 검증·참고만 한다.
       const EXT = { 84: 2500, 59: 1800 }; // 발코니 확장비 기본 가정(만원, 2026-12-07 개정). 실거래·전매가는 확장 포함 금액이라 이만큼 빼서 비교
-      const ADJ = 0.985; // 2026-12-07 개정: 기준안·상단·하단 모두 분양단지 분양가 기준에서 1.5% 보수 보정
       const pick3 = (B, B84x) => {
         if (!B) return null;
         const extPy = EXT[B.k] / B.pyN; // 확장비를 공급평당으로 환산
@@ -743,12 +756,11 @@ async function makeReport(detail) {
           via.push('기준');
         }
         if (mid == null && resaleAdj != null) {
-          mid = resaleAdj;
+          mid = resaleAdj * BAND_ADJ;
           via.push('전매');
         }
         if (mid == null) return { mid: null, refAdj, resaleAdj, via };
-        mid *= ADJ;
-        return { hi: mid * 1.05, mid, lo: mid * 0.95, refAdj, resaleAdj, via };
+        return { hi: mid * BAND_STEP, mid, lo: mid * 0.95, refAdj, resaleAdj, via };
       };
       const P84 = pick3(B84),
         P59 = B59 ? pick3(B59, B84) : null;
@@ -756,50 +768,54 @@ async function makeReport(detail) {
       const amt = (v, B) => r500(r10(v) * B.pyN);
       sl = page(
         P84 && P84.mid
-          ? `84㎡ 분양가 밴드: 기준안 ${eok(amt(P84.mid, B84))} (평당 ${n(r10(P84.mid))}만원), 범위 ${eok(amt(P84.lo, B84))}~${eok(amt(P84.hi, B84))}원`
+          ? `84㎡ 분양가 밴드: 기준안 ${eok(amt(P84.mid, B84))} (평당 ${n(r10(P84.mid))}만원, ${B84.pyN.toFixed(1)}평 · 34.0평형이면 ${eok(r500(r10(P84.mid) * 34))}), 범위 ${eok(amt(P84.lo, B84))}~${eok(amt(P84.hi, B84))}원`
           : P84
             ? `84㎡ 입주 단지 실거래 평당 ${n(r10(B84.ref))}만원, 주변 분양가·전매 자료 없어 밴드 산출 불가`
             : '분양가 밴드는 비교 표본 부족으로 산출 불가',
         'PRICING BAND',
       );
+      const STD = { 84: 34, 59: 24.4 }; // 일반 아파트 표준 공급평수. 비교 단지가 전용률 낮은 주상복합이면 세대당 금액이 부풀어 함께 적는다
       const row = (nm, v, B, note, hl) => [
         cell(nm, { bold: true, color: NAVY }),
         cell(v ? n(r10(v)) : '-', v && hl ? { bold: true } : {}),
         cell(v ? n(amt(v, B)) : '-', v && hl ? { bold: true, fill: { color: GOLDBG } } : {}),
-        cell(note, { align: 'left' }),
+        cell(v ? n(r500(r10(v) * STD[B.k])) : '-', v && hl ? { bold: true } : {}),
+        cell(note, { align: 'left', fontSize: 9 }),
       ];
       const mk = (P, B, ttl) => {
         const midNote = P.via.includes('기준')
           ? `${B.k}㎡ 분양가 자료가 없어 84㎡ 기준안에 두 타입 시세 비율을 적용`
           : P.via.includes('전매')
             ? `주변 분양가 자료가 없어 분양권 전매가(확장비 차감)로 대체`
-            : (B.saleN === 1 ? `반경 내 최근 분양 1개 단지의 ${B.k}㎡ 최고 분양가(평당)에 1.5% 보수 보정 적용, 입지 할인 없음` : `반경 내 최근 분양 ${B.saleN}개 단지의 ${B.k}㎡ 최고 분양가(평당) 중위값에 1.5% 보수 보정 적용, 입지 할인 없음`);
-        const rows = [[ttl, '평당가(만원)', `세대당(만원, ${B.pyN.toFixed(1)}평)`, '산정 근거'].map(TH)];
+            : `최근 민간 분양 ${B.saleN}개 단지 ${B.k}㎡ 최고 분양가(평당)${B.saleN > 1 ? ' 중위값' : ''}에 1.5% 보수 보정` +
+              (B.weak.length ? `, 미달 ${B.weak.length}곳은 5% 낮춰 반영` : B.noCmp < B.saleN ? ', 청약 미달 단지 없음' : ', 청약 결과 자료 없음');
+        const rows = [[ttl, '평당가(만원)', `세대당(만원, ${B.pyN.toFixed(1)}평)`, `${STD[B.k].toFixed(1)}평형이면`, '산정 근거'].map(TH)];
         if (P.mid) {
-          rows.push(row('상단', P.hi, B, '기준안 +5%', false));
+          rows.push(row('상단', P.hi, B, B.weak.length ? `기준안 +5%. 미달률: ${B.weak.slice(0, 2).map(z => `${z.name.length > 13 ? z.name.slice(0, 13) + '…' : z.name} ${Math.round(z.short * 100)}%`).join(', ')}${B.weak.length > 2 ? ` 외 ${B.weak.length - 2}곳` : ''}` : '기준안 +5%', false));
           rows.push(row('기준안', P.mid, B, midNote, true));
           rows.push(row('하단', P.lo, B, '기준안 −5%', false));
         }
         rows.push(row('참고: 분양권', P.resaleAdj, B, P.resaleAdj != null ? `전매 중위가 평당가에서 확장비 ${n(EXT[B.k])}만원 차감 (${B.resaleN}개 단지, 전매 3건 이상)` : '반경 안에 전매 3건 이상인 분양 단지 없음', false));
-        rows.push(row('참고: 신축', P.refAdj, B, `반경 ${radTxt} 신축 ${B.k}㎡ 최근 1년 중위 평당가에서 확장비 ${n(EXT[B.k])}만원 차감 (${B.n}건)`, false));
+        rows.push(row('참고: 신축', P.refAdj, B, `반경 ${radTxt} 신축 ${B.k}㎡ 최근 1년 중위 평당가에서 확장비 차감 (${B.n}건)${P.mid ? `, 기준안이 이보다 ${Math.round((P.mid / P.refAdj - 1) * 100)}% ${P.mid >= P.refAdj ? '높음' : '낮음'}` : ''}`, false));
         return rows;
       };
       let yy = 1.4;
       if (P84) {
         sub(sl, '84㎡ (국민평형, 확장 전)', LX, yy, LW);
-        tbl(sl, mk(P84, B84, '84㎡'), LX, yy + 0.3, LW, [1.3, 1.4, 1.9, 7.58], 10, 0.28);
-        yy += 2.1;
+        tbl(sl, mk(P84, B84, '84㎡'), LX, yy + 0.3, LW, [1.3, 1.25, 1.8, 1.3, 6.53], 10, 0.28);
+        yy += 2.18;
       }
       if (P59) {
         sub(sl, '59㎡ (확장 전)', LX, yy, LW);
-        tbl(sl, mk(P59, B59, '59㎡'), LX, yy + 0.3, LW, [1.3, 1.4, 1.9, 7.58], 10, 0.28);
+        tbl(sl, mk(P59, B59, '59㎡'), LX, yy + 0.3, LW, [1.3, 1.25, 1.8, 1.3, 6.53], 10, 0.28);
         yy += 2.1;
       }
       sl.addText(
         [
-          '분양가 기준안은 동일 생활권 최근 분양단지 분양가(1순위, 입지 할인 없음), 분양권 전매가로 시장 수용 여부 검증(2순위), 신축 실거래는 하단 참고(3순위). 기준안은 비교 분양가에서 1.5% 보수 보정, 상단·하단은 기준안 ±5%',
+          '분양가 기준안은 동일 생활권 최근 분양단지 분양가(1순위, 입지 할인 없음), 분양권 전매가로 시장 수용 여부 검증(2순위), 신축 실거래는 하단 참고(3순위). 기준안은 비교 분양가에서 1.5% 보수 보정, 상단·하단은 기준안 ±5%. 해당 타입 청약 미달률 10% 이상인 단지는 그 분양가를 상단 수준으로 보고 5% 낮춰 반영',
+          `비교 단지가 다른 역세권이면 입지 차이는 별도 판단 필요(자동 반영 안 함).${nPublic ? ` 분양가상한제 공공분양 ${nPublic}건은 비교에서 제외` : ''}`,
           '분양가는 확장 전 금액. 실거래·전매가는 확장 포함 금액이라 확장비 기본 가정(84㎡ 2,500만원, 59㎡ 1,800만원)을 차감해 비교. 세대당 금액은 500만원 단위 반올림',
-          '청약홈 최고 분양가(고층 기준)라 실제 평균보다 높을 수 있고, 대상지 상품·브랜드·세대수·분양 시기는 미반영. 비교 단지 청약 미달 여부와 대출 한도 경계(15억·25억)는 별도 확인 필요',
+          '청약홈 최고 분양가(고층 기준)라 실제 평균보다 높을 수 있고, 대상지 상품·브랜드·세대수·분양 시기는 미반영. 대출 한도 경계(15억·25억)와 무순위·임의공급 잔여 물량은 별도 확인 필요',
         ].map((t, i, a) => ({ text: t, options: { bullet: true, breakLine: i < a.length - 1 } })),
         {
           x: LX,
@@ -839,7 +855,7 @@ async function makeReport(detail) {
       '분양 사례의 분양가는 84㎡ 주택형(없으면 공급세대가 가장 많은 주택형) 최고 분양가. 층별 분양가, 발코니 확장비, 중도금 조건은 모집공고문 분석 필요',
       '신축/구축 격차: 신축은 준공 5년 이내, 구축은 준공 10년 초과로 구분해 같은 전용면적(84㎡·59㎡) 최근 1년 중위가 비교. 분양가 대비 전매 프리미엄은 같은 전용면적대 전매 중위가에서 청약홈 최고 분양가를 뺀 추정값',
       detail
-        ? '미분양·인허가·착공 통계는 미포함. 분양가 밴드는 분양단지 분양가 1순위 기준(1.5% 보수 보정, 상·하단 ±5%)으로 산정했고 대상지 상품·브랜드·세대수는 미반영'
+        ? '미분양·인허가·착공 통계는 미포함. 분양가 밴드는 분양단지 분양가 1순위 기준(공공분양 제외, 1.5% 보수 보정, 청약 미달 단지 5% 하향, 상·하단 ±5%)으로 산정했고 대상지 상품·브랜드·세대수는 미반영'
         : '인구·세대, 미분양, 인허가 등 통계와 적정 분양가 검토는 미포함',
     ]);
 

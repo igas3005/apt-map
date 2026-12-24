@@ -420,6 +420,41 @@ async function aptSaleMain(r0) {
   }
   return o;
 }
+// ---- 분양가 밴드: 비교 분양단지 고르기와 청약 미달 보정 (2026-12-24) ----
+const BAND_ADJ = 0.985, // 기준안 보수 보정
+  BAND_STEP = 1.05, // 상단·하단 폭
+  BAND_SHORT = 0.1; // 청약 미달률이 이 이상이면 '미달 단지'
+// 공공분양(분양가상한제 가격)은 민간 분양가 비교에서 뺀다
+const isPublicSale = r0 =>
+  /국민/.test(r0.HOUSE_DTL_SECD_NM || '') ||
+  /한국토지주택공사|도시공사|도시개발공사/.test(r0.BSNS_MBY_NM || '') ||
+  /공공분양|신혼희망타운/.test(r0.HOUSE_NM || '');
+// 한 공고에서 전용 k㎡(84·59) 대표 타입의 최고 분양가·공급면적과 k㎡ 전체 청약 미달률. 해당 타입이 없으면 null
+// 미달률 = 타입별 (공급 − 1·2순위 접수 합계)의 합 ÷ 공급 합계. 경쟁률 자료가 없으면 short = null
+async function saleBandOf(r0, k) {
+  const [mdl, cmp] = await saleData(String(r0.HOUSE_MANAGE_NO)),
+    num = v => +String(v == null ? '' : v).replace(/,/g, '') || 0,
+    is = z => Math.floor(parseFloat(z.HOUSE_TY) + 1e-6) === k;
+  if (!Array.isArray(mdl)) return null;
+  const m = mdl.filter(is).sort((a, b) => num(b.SUPLY_HSHLDCO) - num(a.SUPLY_HSHLDCO))[0];
+  if (!m || !num(m.LTTOT_TOP_AMOUNT) || !(parseFloat(m.SUPLY_AR) > 0)) return null;
+  const by = new Map();
+  if (Array.isArray(cmp))
+    for (const z of cmp) {
+      if (z.REQ_CNT === undefined || !is(z)) continue;
+      const o = by.get(z.HOUSE_TY) || { sup: 0, req: 0 };
+      o.sup = Math.max(o.sup, num(z.SUPLY_HSHLDCO));
+      o.req += num(z.REQ_CNT);
+      by.set(z.HOUSE_TY, o);
+    }
+  const v = [...by.values()],
+    sup = v.reduce((a, o) => a + o.sup, 0),
+    lack = v.reduce((a, o) => a + Math.max(0, o.sup - o.req), 0);
+  return { amt: num(m.LTTOT_TOP_AMOUNT), su: parseFloat(m.SUPLY_AR), sup, lack, short: sup > 0 ? lack / sup : null };
+}
+// 비교 분양단지들 → 기준안 평당가. 미달 단지의 분양가는 시장이 받아 준 값이 아니므로 기준안이 아니라 상단 자리로 본다(한 단계 아래로 환산)
+const bandMid = list =>
+  list.length ? med(list.map(z => ((z.amt / (z.su / PY)) * BAND_ADJ) / (z.short != null && z.short >= BAND_SHORT ? BAND_STEP : 1))) : null;
 async function reportRegion(label) {
   reportStep(label + ' 준비 중… 대상지 확인');
   const reg = await centerRegion();
