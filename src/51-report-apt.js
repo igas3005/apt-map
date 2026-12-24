@@ -537,16 +537,26 @@ async function makeReport(detail) {
         const tr = (SILVC.get(r.c.id) || []).filter(t => t[0] >= cut2);
         if (tr.length) pool.push({ name: r.c.name, umd: String(r.c.umd).split(' ').pop(), tr });
       }
-      const matchSv = (nm, adr) => {
-        const a = nn(nm);
+      // 청약홈 단지명 ↔ 국토부 신고 단지명. 시·동 이름과 그 역 이름(예: 의정부역)은 여러 단지가 함께 쓰므로 빼고 비교한다.
+      // 모집공고 이전부터 분양권이 거래된 단지는 다른 단지로 본다
+      const coreName = (nm, adr) => {
+        let v = nn(nm);
+        for (const w of String(adr).match(/[가-힣]{2,}(?=시|군|구|동|읍|면)(?=[가-힣](?:\s|$|[\d,(]))/g) || []) v = v.split(w + '역').join('').split(w).join('');
+        return v;
+      };
+      const matchSv = r0 => {
+        const adr = r0.HSSPLY_ADRES,
+          from = +String(r0.RCRIT_PBLANC_DE || '').replace(/\D/g, '') || 0,
+          a = coreName(r0.HOUSE_NM, adr);
         let best = null,
           bs = 0;
         for (const g of pool) {
-          if (!g.tr.length) continue;
-          const b = nn(g.name),
+          if (!g.tr.length || g.tr.some(t => t[0] < from && !/입주권/.test(t[4] || ''))) continue;
+          const b = coreName(g.name, adr),
             sameDong = g.umd && String(adr).includes(g.umd),
-            L = a && b ? (a.includes(b) || b.includes(a) ? Math.min(a.length, b.length) : lcs(a, b)) : 0;
-          if (L >= 4 && (sameDong || L >= 6) && (L > bs || (L === bs && g.tr.length > (best ? best.tr.length : 0)))) {
+            m = Math.min(a.length, b.length),
+            L = a && b ? (a.includes(b) || b.includes(a) ? m : lcs(a, b)) : 0;
+          if (L >= 4 && L >= m * 0.5 && (sameDong || L >= 6) && (L > bs || (L === bs && g.tr.length > (best ? best.tr.length : 0)))) {
             best = g;
             bs = L;
           }
@@ -562,7 +572,7 @@ async function makeReport(detail) {
         try {
           ({ k: ty, amt, su } = await aptSaleMain(r0));
         } catch (e) {}
-        const g = matchSv(r0.HOUSE_NM, r0.HSSPLY_ADRES),
+        const g = matchSv(r0),
           v = g && ty ? g.tr.filter(t => bk(t) === ty) : [];
         const m = v.length ? med(v.map(t => t[3])) : 0;
         prem.push({
@@ -680,7 +690,7 @@ async function makeReport(detail) {
       sl.addText(
         [
           '프리미엄 = 같은 전용면적대 분양권 전매 중위가 − 청약홈 최고 분양가. 최고가는 고층 기준이라 실제 분양가보다 높아 프리미엄이 실제보다 작게 산출될 수 있음. 발코니 확장·옵션 비용은 분양가에 미포함이라 전매가와 섞일 수 있음. 전매 제한 지역·단지는 전매 거래가 없을 수 있음',
-          '분양권 단지는 국토부 신고명과 청약홈 단지명이 달라 같은 동에서 이름이 4자 이상 겹치면 같은 단지로 판단. 매칭 단지가 없거나 시군구 자료가 없으면 "전매 거래 없음/미확인"으로 표시',
+          '분양권 단지는 국토부 신고명과 청약홈 단지명이 달라 시·동·역 이름을 뺀 단지명이 4자 이상 겹치고 모집공고 이후 거래만 있으면 같은 단지로 판단. 매칭 단지가 없거나 시군구 자료가 없으면 "전매 거래 없음/미확인"으로 표시',
           `신축·구축 격차: 반경 ${radTxt} 안 전체 단지 중 준공연도 확인 단지만 사용, 대상지와 생활권(학군·역·경계)이 다른 단지가 섞일 수 있어 지도 확인 필요.${pv.length ? '' : ' 이번 자료는 프리미엄 산출용 전매 거래 없음.'}`,
         ].map((t, i, a) => ({ text: t, options: { bullet: true, breakLine: i < a.length - 1 } })),
         {
@@ -712,15 +722,16 @@ async function makeReport(detail) {
         const cs = nearby(lat, lon, LOC_R).map(i => C[i.id]);
         await ensureTrades(new Set(cs.map(c => c.code)), 12);
         if (S.liveErr) return null;
-        const inK = t => t[0] >= cut1 && (k === 84 ? t[1] > 60.5 && t[1] <= 85.5 : t[1] > 45 && t[1] <= 60.5),
+        const inK = t => t[0] >= cut1 && (k === 84 ? t[1] > 60.5 && t[1] <= 85.5 : t[1] > 58 && t[1] <= 60.5),
           use = cs.filter(c => yearOf(c) && Y - yearOf(c) <= 10 && tradesOf(c.id).some(inK));
         await fetchInfo(use.filter(c => BLD[bkey(c)] === undefined), '입지 비교 단지 확인');
         const v = use.filter(bigEnough).map(c => med(tradesOf(c.id).filter(inK).map(t => t[3] / t[1])));
         return v.length >= 2 ? med(v) : null;
       };
-      const locOf = async (x, k) => {
+      const locOf = async x => {
         if (x.d <= LOC_R) return 1;
-        for (const kk of k === 84 ? [84] : [59, 84]) {
+        for (const kk of [84, 59]) {
+          // 입지 차이는 타입이 아니라 위치의 문제라 84㎡로 먼저 비교하고(59㎡는 도시형·소형 주상복합이 섞여 왜곡됨), 84㎡ 단지가 모자랄 때만 59㎡로
           const a = await areaLevel(S.center.lat, S.center.lon, kk),
             b = await areaLevel(x.lat, x.lon, kk);
           if (a && b) return locFactor(a, b);
@@ -737,7 +748,7 @@ async function makeReport(detail) {
           if (!b) continue;
           let loc = null;
           try {
-            loc = await locOf(x, k);
+            loc = await locOf(x);
           } catch (e) {}
           bandSales[k].push({ ...b, d: x.d, loc, name: x.r0.HOUSE_NM || '' });
         }
