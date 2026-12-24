@@ -457,9 +457,15 @@ async function saleBandOf(r0, k) {
     lack = v.reduce((a, o) => a + Math.max(0, o.sup - o.req), 0);
   return { amt: num(m.LTTOT_TOP_AMOUNT), su: parseFloat(m.SUPLY_AR), sup, lack, short: sup > 0 ? lack / sup : null };
 }
-// 비교 분양단지들 → 기준안 평당가. 미달 단지의 분양가는 시장이 받아 준 값이 아니므로 기준안이 아니라 상단 자리로 본다(한 단계 아래로 환산)
+// 미달 단지의 전매 확인 (2026-12-24): 청약은 미달이어도 같은 타입 분양권 전매가 3건 이상이고, 확장비를 뺀 중위가가 최고 분양가 이상이면 시장이 그 분양가를 받아 준 것으로 본다.
+// 'ok' 확인됨(하향 안 함) / 'low' 전매가가 분양가보다 낮음(하향) / 'wait' 3건 미만이라 확인 전(하향)
+const BAND_RESALE_N = 3;
+const resaleCheck = (amt, prices, ext) => (prices.length < BAND_RESALE_N ? 'wait' : med(prices) - ext >= amt ? 'ok' : 'low');
+const isShortSale = z => z.short != null && z.short >= BAND_SHORT; // 청약 미달 단지
+const isWeakSale = z => isShortSale(z) && z.resale !== 'ok'; // 그중 5% 낮춰 반영할 단지
+// 비교 분양단지들 → 기준안 평당가. 전매로도 확인되지 않은 미달 단지의 분양가는 기준안이 아니라 상단 자리로 본다(한 단계 아래로 환산)
 const bandMid = list =>
-  list.length ? med(list.map(z => ((z.amt / (z.su / PY)) * BAND_ADJ * (z.loc || 1)) / (z.short != null && z.short >= BAND_SHORT ? BAND_STEP : 1))) : null;
+  list.length ? med(list.map(z => ((z.amt / (z.su / PY)) * BAND_ADJ * (z.loc || 1)) / (isWeakSale(z) ? BAND_STEP : 1))) : null;
 async function reportRegion(label) {
   reportStep(label + ' 준비 중… 대상지 확인');
   const reg = await centerRegion();
