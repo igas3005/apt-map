@@ -423,7 +423,12 @@ async function aptSaleMain(r0) {
 // ---- 분양가 밴드: 비교 분양단지 고르기와 청약 미달 보정 (2026-12-24) ----
 const BAND_ADJ = 0.985, // 기준안 보수 보정
   BAND_STEP = 1.05, // 상단·하단 폭
-  BAND_SHORT = 0.1; // 청약 미달률이 이 이상이면 '미달 단지'
+  BAND_SHORT = 0.1, // 청약 미달률이 이 이상이면 '미달 단지'
+  LOC_R = 1000, // 이 거리 안의 분양단지는 같은 생활권으로 보고 입지 할인을 하지 않는다
+  LOC_PASS = 0.5, // 시세 차이 중 분양가에 반영하는 비율 (공사비는 입지와 무관하므로 절반만)
+  LOC_MIN = 0.85; // 할인 하한 (최대 15%)
+// 두 곳의 준신축 시세(전용㎡당)로 입지 보정 계수. 대상지가 더 비싸면 할증하지 않고 1
+const locFactor = (here, there) => (here && there ? Math.max(LOC_MIN, 1 - Math.max(0, 1 - here / there) * LOC_PASS) : 1);
 // 공공분양(분양가상한제 가격)은 민간 분양가 비교에서 뺀다
 const isPublicSale = r0 =>
   /국민/.test(r0.HOUSE_DTL_SECD_NM || '') ||
@@ -454,7 +459,7 @@ async function saleBandOf(r0, k) {
 }
 // 비교 분양단지들 → 기준안 평당가. 미달 단지의 분양가는 시장이 받아 준 값이 아니므로 기준안이 아니라 상단 자리로 본다(한 단계 아래로 환산)
 const bandMid = list =>
-  list.length ? med(list.map(z => ((z.amt / (z.su / PY)) * BAND_ADJ) / (z.short != null && z.short >= BAND_SHORT ? BAND_STEP : 1))) : null;
+  list.length ? med(list.map(z => ((z.amt / (z.su / PY)) * BAND_ADJ * (z.loc || 1)) / (z.short != null && z.short >= BAND_SHORT ? BAND_STEP : 1))) : null;
 async function reportRegion(label) {
   reportStep(label + ' 준비 중… 대상지 확인');
   const reg = await centerRegion();
