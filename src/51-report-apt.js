@@ -768,7 +768,7 @@ async function makeReport(detail) {
       const amt = (v, B) => r500(r10(v) * B.pyN);
       sl = page(
         P84 && P84.mid
-          ? `84㎡ 분양가 밴드: 기준안 ${eok(amt(P84.mid, B84))} (평당 ${n(r10(P84.mid))}만원, ${B84.pyN.toFixed(1)}평 · 34.0평형이면 ${eok(r500(r10(P84.mid) * 34))}), 범위 ${eok(amt(P84.lo, B84))}~${eok(amt(P84.hi, B84))}원`
+          ? `84㎡ 분양가 기준안 ${eok(amt(P84.mid, B84))} (평당 ${n(r10(P84.mid))}만원, ${B84.pyN.toFixed(1)}평) · 34.0평형이면 ${eok(r500(r10(P84.mid) * 34))}`
           : P84
             ? `84㎡ 입주 단지 실거래 평당 ${n(r10(B84.ref))}만원, 주변 분양가·전매 자료 없어 밴드 산출 불가`
             : '분양가 밴드는 비교 표본 부족으로 산출 불가',
