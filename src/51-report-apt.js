@@ -888,7 +888,7 @@ async function makeReport(detail) {
         ].map((t, i, a) => ({ text: t, options: { bullet: true, breakLine: i < a.length - 1 } })),
         {
           x: LX,
-          y: Math.min(yy, 5.75),
+          y: Math.min(yy + 0.12, 5.8),
           w: LW,
           h: 1.15,
           fontFace: F,
