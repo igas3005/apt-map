@@ -324,28 +324,46 @@ async function fillBld(list, keyOf, fetchOne, label) {
   });
 }
 // 주변 분양(청약홈): cut2(최근 2년) 이후 공고 중 같은 시·군 → 반경 R(최소 3km) 안 가까운 순 9건, 없으면 가까운 순 3건(far)
-async function nearbySales(sido, city, cut2, radUsed) {
+// cutOld(아파트만): 최근 2년·반경 R 안에 민간 분양이 하나도 없으면 이 날짜 이후 공고까지 넓혀 반경 R 안 민간 분양을 더한다 (yr=3)
+async function nearbySales(sido, city, cut2, radUsed, cutOld) {
   const R = Math.max(radUsed, 3000),
-    o = { sales: [], note: '', far: false, noGeo: [], R, RTxt: R / 1000 + 'km' };
+    o = { sales: [], note: '', far: false, noGeo: [], R, RTxt: R / 1000 + 'km', yr: 2 };
   try {
-    const from = String(cut2).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3'),
-      rows = (await salesOf(sido)).filter(r0 => String(r0.RCRIT_PBLANC_DE || '') >= from && String(r0.HSSPLY_ADRES || '').includes(city)),
-      geo = [];
-    await pool(rows, 4, async r0 => {
-      const p = await geocodeSale(r0.HSSPLY_ADRES, r0.HOUSE_NM);
-      if (p) geo.push({ r0, lat: p[0], lon: p[1], approx: p[2], d: hav(S.center.lat, S.center.lon, p[0], p[1]) });
-      else o.noGeo.push(r0);
-    });
+    const iso = c => String(c).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3'),
+      from = iso(cut2),
+      cityRows = (await salesOf(sido)).filter(r0 => String(r0.HSSPLY_ADRES || '').includes(city)),
+      rows = cityRows.filter(r0 => String(r0.RCRIT_PBLANC_DE || '') >= from),
+      geo = [],
+      locate = (list, out, miss) =>
+        pool(list, 4, async r0 => {
+          const p = await geocodeSale(r0.HSSPLY_ADRES, r0.HOUSE_NM);
+          if (p) out.push({ r0, lat: p[0], lon: p[1], approx: p[2], d: hav(S.center.lat, S.center.lon, p[0], p[1]) });
+          else miss.push(r0);
+        });
+    await locate(rows, geo, o.noGeo);
     geo.sort((a, b) => a.d - b.d);
     o.sales = geo.filter(x => x.d <= R);
+    if (cutOld && !o.sales.some(x => !isPublicSale(x.r0))) {
+      const old = [];
+      await locate(
+        cityRows.filter(r0 => String(r0.RCRIT_PBLANC_DE || '') >= iso(cutOld) && String(r0.RCRIT_PBLANC_DE || '') < from && !isPublicSale(r0)),
+        old,
+        [],
+      );
+      const add = old.filter(x => x.d <= R);
+      if (add.length) {
+        o.sales = o.sales.concat(add).sort((a, b) => a.d - b.d);
+        o.yr = 3;
+      }
+    }
     if (!o.sales.length && geo.length) {
       o.sales = geo.slice(0, 3);
       o.far = true;
     }
-    if (!rows.length)
+    if (!rows.length && !o.sales.length)
       o.note =
         ST.log && !SALES.has(saleKey(sido)) ? '청약홈 서버 무응답으로 분양 사례 미반영' : '최근 2년 내 청약홈 공고 없음';
-    else if (!geo.length) o.note = '분양 단지 위치 확인 불가';
+    else if (!geo.length && !o.sales.length) o.note = '분양 단지 위치 확인 불가';
   } catch (e) {
     o.note = '청약홈 분양정보 조회 실패';
   }
@@ -423,7 +441,8 @@ async function aptSaleMain(r0) {
 // ---- 분양가 밴드: 비교 분양단지 고르기와 청약 미달 보정 (2026-12-24) ----
 const BAND_ADJ = 0.985, // 기준안 보수 보정
   BAND_STEP = 1.05, // 상단·하단 폭
-  BAND_SHORT = 0.1, // 청약 미달률이 이 이상이면 '미달 단지'
+  BAND_AVG = 0.965, // 최고 분양가 → 평균 분양가 환산율(임시). 공고문 층별 분양가로 계산한 2개 단지(-4.2%, -3.0%)의 중간값. 사례가 쌓이면 고친다
+  BAND_SHORT = 0.1, // 청약 미달률이 이 이상이면 '미달 단지' (표시용)
   LOC_R = 1000, // 이 거리 안의 분양단지는 같은 생활권으로 보고 입지 할인을 하지 않는다
   LOC_PASS = 0.5, // 시세 차이 중 분양가에 반영하는 비율 (공사비는 입지와 무관하므로 절반만)
   LOC_MIN = 0.85; // 할인 하한 (최대 15%)
@@ -433,7 +452,7 @@ const locFactor = (here, there) => (here && there ? Math.max(LOC_MIN, 1 - Math.m
 // 같은 단지·같은 전용면적(50~90㎡)의 전용㎡당 중위가 비율을 구해 그 중위값을 쓴다. 짝이 10개 미만이면 null (보정 안 함).
 // 수도권 35개 분양단지 과거 시험: 84㎡ 평균 오차 -13.3% → -7.9%, 새 단지 26곳만 봐도 -14.1% → -9.8%
 const TIME_MIN = 10,
-  TIME_MONTHS = 28; // 2년 전 공고의 직전 3개월까지 필요한 실거래 개월 수
+  TIME_MONTHS = { 2: 28, 3: 40 }; // 2년·3년 전 공고의 직전 3개월까지 필요한 실거래 개월 수
 const monthsBefore = (d, m) => ymdOf(new Date(d.getFullYear(), d.getMonth() - m, d.getDate()));
 function timeFactor(groups, from) {
   const a0 = monthsBefore(from, 3),
@@ -482,15 +501,17 @@ async function saleBandOf(r0, k) {
     lack = v.reduce((a, o) => a + Math.max(0, o.sup - o.req), 0);
   return { amt: num(m.LTTOT_TOP_AMOUNT), su: parseFloat(m.SUPLY_AR), sup, lack, short: sup > 0 ? lack / sup : null };
 }
-// 미달 단지의 전매 확인 (2026-12-24): 청약은 미달이어도 같은 타입 분양권 전매가 3건 이상이고, 확장비를 뺀 중위가가 최고 분양가 이상이면 시장이 그 분양가를 받아 준 것으로 본다.
-// 'ok' 확인됨(하향 안 함) / 'low' 전매가가 분양가보다 낮음(하향) / 'wait' 3건 미만이라 확인 전(하향)
+// 전매가 반영 (2026-12-25): 청약 미달만으로는 낮추지 않는다(완판 여부를 하나하나 확인할 수 없어 분양가를 그대로 기준으로 본다).
+// 같은 타입 분양권 전매가 3건 이상이고 확장비를 뺀 중위가가 최고 분양가보다 낮을 때만 전매가까지 낮춘다. 전매가가 높아도 올리지는 않는다.
 const BAND_RESALE_N = 3;
-const resaleCheck = (amt, prices, ext) => (prices.length < BAND_RESALE_N ? 'wait' : med(prices) - ext >= amt ? 'ok' : 'low');
+const resaleNet = (prices, ext) => (prices.length < BAND_RESALE_N ? null : med(prices) - ext);
 const isShortSale = z => z.short != null && z.short >= BAND_SHORT; // 청약 미달 단지
-const isWeakSale = z => isShortSale(z) && z.resale !== 'ok'; // 그중 5% 낮춰 반영할 단지
-// 비교 분양단지들 → 기준안 평당가. 전매로도 확인되지 않은 미달 단지의 분양가는 기준안이 아니라 상단 자리로 본다(한 단계 아래로 환산)
-const bandMid = list =>
-  list.length ? med(list.map(z => ((z.amt / (z.su / PY)) * BAND_ADJ * (z.loc || 1) * (z.tm || 1)) / (isWeakSale(z) ? BAND_STEP : 1))) : null;
+const saleTimed = z => z.amt * (z.tm || 1); // 시차 보정한 분양가
+// 전매가가 최고 분양가와 시차 보정한 분양가 둘 다보다 낮아 전매가까지 낮춘 단지
+const isResaleCut = z => z.resale != null && z.resale < z.amt && z.resale < saleTimed(z);
+const saleBase = z => (isResaleCut(z) ? z.resale : saleTimed(z));
+// 비교 분양단지들 → 기준안 평당가(최고 분양가 기준)
+const bandMid = list => (list.length ? med(list.map(z => (saleBase(z) / (z.su / PY)) * BAND_ADJ * (z.loc || 1))) : null);
 async function reportRegion(label) {
   reportStep(label + ' 준비 중… 대상지 확인');
   const reg = await centerRegion();
