@@ -849,7 +849,7 @@ async function makeReport(detail) {
       };
       const cutTxt = B => {
         const v = B.use.filter(isResaleCut);
-        return v.length ? `, 전매가가 분양가보다 낮은 ${v.length}곳은 전매가 상한 적용` : '';
+        return v.length ? `, 전매가가 더 낮은 ${v.length}곳은 전매가까지 하향` : '';
       };
       const mk = (P, B, ttl) => {
         const midNote = P.via.includes('기준')

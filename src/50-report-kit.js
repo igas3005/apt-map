@@ -506,11 +506,10 @@ async function saleBandOf(r0, k) {
 const BAND_RESALE_N = 3;
 const resaleNet = (prices, ext) => (prices.length < BAND_RESALE_N ? null : med(prices) - ext);
 const isShortSale = z => z.short != null && z.short >= BAND_SHORT; // 청약 미달 단지
-const isResaleCut = z => z.resale != null && z.resale < z.amt; // 전매가가 분양가보다 낮은 단지
-const saleBase = z => {
-  const v = z.amt * (z.tm || 1); // 시차 보정한 분양가
-  return isResaleCut(z) ? Math.min(v, z.resale) : v;
-};
+const saleTimed = z => z.amt * (z.tm || 1); // 시차 보정한 분양가
+// 전매가가 최고 분양가와 시차 보정한 분양가 둘 다보다 낮아 전매가까지 낮춘 단지
+const isResaleCut = z => z.resale != null && z.resale < z.amt && z.resale < saleTimed(z);
+const saleBase = z => (isResaleCut(z) ? z.resale : saleTimed(z));
 // 비교 분양단지들 → 기준안 평당가(최고 분양가 기준)
 const bandMid = list => (list.length ? med(list.map(z => (saleBase(z) / (z.su / PY)) * BAND_ADJ * (z.loc || 1))) : null);
 async function reportRegion(label) {
