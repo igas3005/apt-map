@@ -429,6 +429,31 @@ const BAND_ADJ = 0.985, // 기준안 보수 보정
   LOC_MIN = 0.85; // 할인 하한 (최대 15%)
 // 두 곳의 준신축 시세(전용㎡당)로 입지 보정 계수. 대상지가 더 비싸면 할증하지 않고 1
 const locFactor = (here, there) => (here && there ? Math.max(LOC_MIN, 1 - Math.max(0, 1 - here / there) * LOC_PASS) : 1);
+// 시차 보정 (2026-12-25): 비교 분양단지 공고 뒤로 그 시군구 시세가 움직인 비율. 공고 직전 3개월과 대상 시점 직전 3개월에 모두 거래된
+// 같은 단지·같은 전용면적(50~90㎡)의 전용㎡당 중위가 비율을 구해 그 중위값을 쓴다. 짝이 10개 미만이면 null (보정 안 함).
+// 수도권 35개 분양단지 과거 시험: 84㎡ 평균 오차 -13.3% → -7.9%, 새 단지 26곳만 봐도 -14.1% → -9.8%
+const TIME_MIN = 10,
+  TIME_MONTHS = 28; // 2년 전 공고의 직전 3개월까지 필요한 실거래 개월 수
+const monthsBefore = (d, m) => ymdOf(new Date(d.getFullYear(), d.getMonth() - m, d.getDate()));
+function timeFactor(groups, from) {
+  const a0 = monthsBefore(from, 3),
+    a1 = ymdOf(from),
+    b0 = monthsBefore(S.asOf, 3),
+    rs = [];
+  for (const trades of groups) {
+    const by = new Map();
+    for (const t of trades) {
+      if (t[1] < 50 || t[1] > 90) continue;
+      const w = [t[0] >= a0 && t[0] < a1, t[0] >= b0];
+      if (!w[0] && !w[1]) continue;
+      const k = Math.floor(t[1]);
+      if (!by.has(k)) by.set(k, [[], []]);
+      w.forEach((on, i) => on && by.get(k)[i].push(t[3] / t[1]));
+    }
+    for (const [a, b] of by.values()) if (a.length && b.length) rs.push(med(b) / med(a));
+  }
+  return rs.length >= TIME_MIN ? med(rs) : null;
+}
 // 공공분양(분양가상한제 가격)은 민간 분양가 비교에서 뺀다
 const isPublicSale = r0 =>
   /국민/.test(r0.HOUSE_DTL_SECD_NM || '') ||
@@ -465,7 +490,7 @@ const isShortSale = z => z.short != null && z.short >= BAND_SHORT; // 청약 미
 const isWeakSale = z => isShortSale(z) && z.resale !== 'ok'; // 그중 5% 낮춰 반영할 단지
 // 비교 분양단지들 → 기준안 평당가. 전매로도 확인되지 않은 미달 단지의 분양가는 기준안이 아니라 상단 자리로 본다(한 단계 아래로 환산)
 const bandMid = list =>
-  list.length ? med(list.map(z => ((z.amt / (z.su / PY)) * BAND_ADJ * (z.loc || 1)) / (isWeakSale(z) ? BAND_STEP : 1))) : null;
+  list.length ? med(list.map(z => ((z.amt / (z.su / PY)) * BAND_ADJ * (z.loc || 1) * (z.tm || 1)) / (isWeakSale(z) ? BAND_STEP : 1))) : null;
 async function reportRegion(label) {
   reportStep(label + ' 준비 중… 대상지 확인');
   const reg = await centerRegion();
