@@ -501,17 +501,21 @@ async function saleBandOf(r0, k) {
     lack = v.reduce((a, o) => a + Math.max(0, o.sup - o.req), 0);
   return { amt: num(m.LTTOT_TOP_AMOUNT), su: parseFloat(m.SUPLY_AR), sup, lack, short: sup > 0 ? lack / sup : null };
 }
-// 전매가 반영 (2026-12-25): 청약 미달만으로는 낮추지 않는다(완판 여부를 하나하나 확인할 수 없어 분양가를 그대로 기준으로 본다).
-// 같은 타입 분양권 전매가 3건 이상이고 확장비를 뺀 중위가가 최고 분양가보다 낮을 때만 전매가까지 낮춘다. 전매가가 높아도 올리지는 않는다.
+// 전매가 반영 (2026-12-25, v26): 청약 미달만으로는 낮추지 않는다(완판 여부를 하나하나 확인할 수 없어 분양가를 그대로 기준으로 본다).
+// 전매가는 여러 층이 섞인 중위가라 평균 분양가와 견준다. 같은 타입 전매가 3건 이상이고 확장비를 뺀 중위가가
+// 시차 보정한 평균 분양가(최고가 × BAND_AVG)보다 낮으면 전매가를 쓴다. 전매가가 높아도 올리지는 않는다.
 const BAND_RESALE_N = 3;
 const resaleNet = (prices, ext) => (prices.length < BAND_RESALE_N ? null : med(prices) - ext);
 const isShortSale = z => z.short != null && z.short >= BAND_SHORT; // 청약 미달 단지
-const saleTimed = z => z.amt * (z.tm || 1); // 시차 보정한 분양가
-// 전매가가 최고 분양가와 시차 보정한 분양가 둘 다보다 낮아 전매가까지 낮춘 단지
-const isResaleCut = z => z.resale != null && z.resale < z.amt && z.resale < saleTimed(z);
-const saleBase = z => (isResaleCut(z) ? z.resale : saleTimed(z));
+const saleTimed = z => z.amt * (z.tm || 1); // 시차 보정한 최고 분양가
+const isResaleCut = z => z.resale != null && z.resale / BAND_AVG < saleTimed(z);
+const saleBase = z => (isResaleCut(z) ? z.resale / BAND_AVG : saleTimed(z));
 // 비교 분양단지들 → 기준안 평당가(최고 분양가 기준)
 const bandMid = list => (list.length ? med(list.map(z => (saleBase(z) / (z.su / PY)) * BAND_ADJ * (z.loc || 1))) : null);
+// 1km 안에 분양단지가 없으면 주변 신축 시세를 절반 섞는다(v26). NEW_PREM: 시험 단지들의 최고 분양가 ÷ 주변 신축 중위 평당가(확장비 차감)의 중위값.
+// 과거 단지 시험(수도권 73개 공고, 공고 이전 자료만): 84㎡ 58곳 빗나간 폭 11.8% → 10.0%, 59㎡ 36곳 12.9% → 10.9% (v25 대비)
+const NEW_PREM = { 84: 1.207, 59: 1.222 };
+const blendNew = (mid, refAdj, k) => Math.sqrt(mid * refAdj * NEW_PREM[k]);
 async function reportRegion(label) {
   reportStep(label + ' 준비 중… 대상지 확인');
   const reg = await centerRegion();
