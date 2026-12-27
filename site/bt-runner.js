@@ -6,13 +6,13 @@ window.__runner=function(){
   const g=window.__geo[r.HOUSE_MANAGE_NO],nd=r.RCRIT_PBLANC_DE;S.asOf=new Date(nd+'T00:00:00');S.center={lat:g[0],lon:g[1]};
   const CUT=ymdOf(S.asOf),cut1=ymdAgo(12),cut2=ymdAgo(24),Y=S.asOf.getFullYear(),tr=id=>tradesOf(id).filter(t=>t[0]<CUT);
   const yearOf=c=>BY.get(c.id)||(BLD[bkey(c)]&&BLD[bkey(c)][1])||0,big=c=>{const b=BLD[bkey(c)];return !b||!b[0]||b[0]>=100};
-  const info=l=>pool(l,3,async c=>{try{const v=await fetchBld(c);BLDC.put(bkey(c),v,v&&v.temp)}catch(e){window.__log.push(e.msg||e.message||e.kind)}});
+  const info=l=>pool(l.filter(c=>{const y=BY.get(c.id);return y&&y<=Y&&Y-y<=10}),6,async c=>{window.__st='건물정보 '+c.name;try{const v=await fetchBld(c);BLDC.put(bkey(c),v,v&&v.temp)}catch(e){window.__log.push(e.msg||e.message||e.kind)}});
   const act={};for(const k of [84,59]){const a=await saleBandOf(r,k);act[k]=a&&{py:a.amt/(a.su/PY),sh:a.short}}
   let rad=1000,cand=[];const reg=await regionB(g[0],g[1]),code5=String(reg.code).slice(0,5);
-  for(const R of [1000,2000,3000]){rad=R;cand=nearby(g[0],g[1],R).map(i=>C[i.id]);const cs=new Set(cand.map(c=>c.code));cs.add(code5);await ensureTrades(cs,24);if(S.liveErr)throw S.liveErr;await info(cand.filter(c=>BLD[bkey(c)]===undefined).slice(0,120));cand=cand.filter(big);if(cand.filter(c=>{const y=yearOf(c);return y&&y<=Y&&Y-y<=5}).length>=3)break}
+  for(const R of [1000,2000,3000]){rad=R;cand=nearby(g[0],g[1],R).map(i=>C[i.id]);const cs=new Set(cand.map(c=>c.code));cs.add(code5);window.__st='실거래 '+[...cs].join();await ensureTrades(cs,24);if(S.liveErr)throw S.liveErr;await info(cand.filter(c=>BLD[bkey(c)]===undefined));cand=cand.filter(big);if(cand.filter(c=>{const y=yearOf(c);return y&&y<=Y&&Y-y<=5}).length>=3)break}
   await ensureTrades(new Set([code5]),28);if(S.liveErr)throw S.liveErr;
   const all5=withLegacy([code5]),gr=C.filter(c=>all5.has(c.code)).map(c=>tr(c.id)),sc=new Set([...cand.map(c=>c.code),code5]);
-  await ensureSilv(sc,24);const all=withLegacy(sc),pl=[];
+  window.__st='분양권';await ensureSilv(sc,24);const all=withLegacy(sc),pl=[];
   for(const s of SILVG.values())if(all.has(s.code))pl.push({name:s.name,umd:s.umd,tr:s.trades.filter(t=>t[0]>=cut2&&t[0]<CUT)});
   for(const c of cand){const t=(SILVC.get(c.id)||[]).filter(t=>t[0]>=cut2&&t[0]<CUT);if(t.length)pl.push({name:c.name,umd:String(c.umd).split(' ').pop(),tr:t})}
   const match=r0=>{const adr=r0.HSSPLY_ADRES,from=+String(r0.RCRIT_PBLANC_DE).replace(/\D/g,'')||0,a=coreName(r0.HOUSE_NM,adr);let best=null,bs=0;for(const q of pl){if(!q.tr.length||q.tr.some(t=>t[0]<from&&!/입주권/.test(t[4]||'')))continue;const b=coreName(q.name,adr),sd=q.umd&&String(adr).includes(q.umd),m=Math.min(a.length,b.length),L=a&&b?(a.includes(b)||b.includes(a)?m:lcs(a,b)):0;if(L>=4&&L>=m*0.5&&(sd||L>=6)&&(L>bs||(L===bs&&q.tr.length>(best?best.tr.length:0)))){best=q;bs=L}}return best};
