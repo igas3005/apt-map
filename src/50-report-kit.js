@@ -514,7 +514,25 @@ const saleBase = z => (isResaleCut(z) ? z.resale / BAND_AVG : saleTimed(z));
 const bandMid = list => (list.length ? med(list.map(z => (saleBase(z) / (z.su / PY)) * BAND_ADJ * (z.loc || 1))) : null);
 // 1km 안에 분양단지가 없으면 주변 신축 시세를 절반 섞는다(v26). NEW_PREM: 시험 단지들의 최고 분양가 ÷ 주변 신축 중위 평당가(확장비 차감)의 중위값.
 // 과거 단지 시험(수도권 73개 공고, 공고 이전 자료만): 84㎡ 58곳 빗나간 폭 11.8% → 10.0%, 59㎡ 36곳 12.9% → 10.9% (v25 대비)
-const NEW_PREM = { 84: 1.207, 59: 1.222 };
+// v27 (2026-12-27): 84㎡만 신축 시세를 단지별 한 표(단지별 중위가의 중위값)로 계산하고, 신축 단지 주변이 대상지보다 비싸면 그만큼 낮춘다(지역 보정).
+// 같은 73개 공고 시험: 84㎡ 10.0% → 9.3%(1km 밖 26곳 11.7% → 10.2%). 59㎡는 10.8% → 11.0%로 나아지지 않아 v26 방식 그대로 둔다.
+const NEW_PREM = { 84: 1.318, 59: 1.222 };
+const NEW_FIX = { 84: true, 59: false };
+// 지역 시세: 준공 16~31년 단지(전용 50~85㎡, 최근 1년 5건 이상)의 단지별 전용㎡당 중위가의 중위값. 3곳 미만이면 null
+// list: [{ year, trades }], 새 아파트끼리는 상품 차이가 섞여서 연식이 비슷한 기존 단지로 견준다
+function oldLevel(list, Y, from) {
+  const v = [];
+  for (const { year, trades } of list) {
+    if (!year || Y - year < 16 || Y - year > 31) continue;
+    const t = trades.filter(t => t[0] >= from && t[1] > 50 && t[1] <= 85.5);
+    if (t.length >= 5) v.push(med(t.map(x => x[3] / x[1])));
+  }
+  return v.length >= 3 ? med(v) : null;
+}
+// 대상지가 더 비싸면 올리지 않고 1, 자료가 모자라면 1
+const areaFactor = (here, there) => (here && there ? Math.min(1, here / there) : 1);
+// list: [{ v: [공급평당가…], f: 지역 보정 계수 }] → 단지마다 한 표
+const newRefByComplex = list => med(list.map(c => med(c.v) * c.f));
 const blendNew = (mid, refAdj, k) => Math.sqrt(mid * refAdj * NEW_PREM[k]);
 async function reportRegion(label) {
   reportStep(label + ' 준비 중… 대상지 확인');
