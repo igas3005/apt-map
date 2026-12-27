@@ -790,13 +790,35 @@ async function makeReport(detail) {
       };
       const B84 = bandOf(84),
         B59 = bandOf(59);
+      // 섞을 신축 시세: 단지별 한 표 + 지역 보정 (v27, 84㎡만)
+      const areaOld = async (lat, lon) => {
+        const cs = nearby(lat, lon, 1000).map(i => C[i.id]);
+        await ensureTrades(new Set(cs.map(c => c.code)), 12);
+        return S.liveErr ? null : oldLevel(cs.map(c => ({ year: yearOf(c), trades: tradesOf(c.id) })), Y, cut1);
+      };
+      for (const B of [B84, B59]) {
+        if (!B || !B.blend || !NEW_FIX[B.k]) continue;
+        reportStep('기초자료 준비 중… 신축 단지 주변 시세 비교');
+        const by = new Map();
+        for (const [r, t] of pairs1) if (bk(t) === B.k) by.set(r, (by.get(r) || []).concat(ppy(r, t)));
+        const here = await areaOld(S.center.lat, S.center.lon),
+          list = [];
+        for (const [r, v] of by) {
+          const there = here ? await areaOld(r.c.lat, r.c.lon) : null;
+          list.push({ v, f: areaFactor(here, there), ok: !!(here && there) });
+        }
+        B.refNew = newRefByComplex(list);
+        B.fixN = list.filter(c => c.f < 0.995).length;
+        B.fixNo = list.filter(c => !c.ok).length;
+        B.newN = list.length;
+      }
       // 확정 기준(2026-12, 12-07 개정): 기준안 = 반경 안 최근 분양단지 최고 분양가 평당가 × 0.985.
       // 비교 분양가에는 공고 뒤 시군구 시세 변동률을 곱한다(시차 보정, 2026-12-25).
       // 1km 밖 분양단지는 두 곳 준신축 시세 차이의 절반만큼 입지 할인(최대 15%, 2026-12-24. 앞의 '입지 할인 없음'을 대체).
       // 청약 미달만으로는 낮추지 않고, 전매 3건 이상의 중위가(확장비 차감)가 분양가보다 낮을 때만 전매가까지 낮춘다(v25). 공공분양은 제외.
       // 밴드는 최고 분양가 기준으로 잡고, 수지에 쓸 평균 분양가는 × BAND_AVG로 환산해 함께 보여 준다(v25).
       // 상단 = 기준안 +5%, 하단 = 기준안 −5%. 분양권 전매가·신축 실거래는 확장비를 뺀 값으로 검증·참고만 한다.
-      // 1km 안에 분양단지가 없으면 신축 시세(확장비 차감 × NEW_PREM)를 절반 섞는다(v26).
+      // 1km 안에 분양단지가 없으면 신축 시세(확장비 차감 × NEW_PREM)를 절반 섞는다(v26). 84㎡는 단지별 한 표와 지역 보정을 거친 신축 시세를 쓴다(v27).
       const pick3 = (B, B84x, mid84) => {
         if (!B) return null;
         const extPy = EXT[B.k] / B.pyN; // 확장비를 공급평당으로 환산
@@ -805,7 +827,7 @@ async function makeReport(detail) {
         let mid = B.sale,
           via = [];
         if (mid != null && B.blend) {
-          mid = blendNew(mid, refAdj, B.k);
+          mid = blendNew(mid, (B.refNew != null ? B.refNew : B.ref) - extPy, B.k);
           via.push('신축');
         }
         if (mid == null && B84x && B84x !== B && mid84 && B84x.ref) {
@@ -858,12 +880,13 @@ async function makeReport(detail) {
         const v = B.use.filter(isResaleCut);
         return v.length ? `, ${v.length}곳은 더 낮은 전매가 적용` : '';
       };
+      const newTxt = B => (B.refNew == null ? '' : `. 신축은 단지별 중위가, ${B.fixN ? `${B.newN}곳 중 ${B.fixN}곳 지역 보정` : '지역 보정 없음'}${B.fixNo ? `(자료 부족 ${B.fixNo}곳)` : ''}`);
       const mk = (P, B, ttl) => {
         const midNote = P.via.includes('기준')
           ? `${B.k}㎡ 분양가 자료가 없어 84㎡ 기준안에 두 타입 시세 비율을 적용`
           : P.via.includes('전매')
             ? `주변 분양가 자료가 없어 분양권 전매가(확장비 차감)로 대체`
-            : `${B.blend ? '' : '1km 안 '}민간 분양 ${B.saleN}개 단지(최근 ${saleYr}년) 분양가${B.saleN > 1 ? ' 중위값' : ''} × 0.985` + tmTxt(B) + cutTxt(B) + (B.blend ? `, 1km 안 분양이 없어 신축 시세(+${Math.round((NEW_PREM[B.k] - 1) * 100)}%) 절반 반영` : '');
+            : `${B.blend ? '' : '1km 안 '}민간 분양 ${B.saleN}개 단지(최근 ${saleYr}년) 분양가${B.saleN > 1 ? ' 중위값' : ''} × 0.985` + tmTxt(B) + cutTxt(B) + (B.blend ? `, 1km 안 분양이 없어 신축 시세(+${Math.round((NEW_PREM[B.k] - 1) * 100)}%) 절반 반영${newTxt(B)}` : '');
         const rows = [[`${ttl} (${B.pyN.toFixed(1)}평)`, '최고가 평당', '최고가 세대당', '평균 평당', '평균 세대당', '산정 근거'].map(TH)];
         if (P.mid) {
           const shorts = B.use.filter(isShortSale);
@@ -889,7 +912,7 @@ async function makeReport(detail) {
       }
       sl.addText(
         [
-          '분양가 기준안은 1km 안 최근 분양단지 분양가(없으면 3km 안 분양단지와 주변 신축 시세를 절반씩 반영). 공고 이후 같은 시군구 동일 단지 실거래가 변동률(시차 보정)과 1.5% 보수 보정 반영. 전매 3건 이상의 중위가(확장비 차감)가 평균 분양가보다 낮으면 전매가 적용, 청약 미달만으로는 하향하지 않음',
+          '분양가 기준안은 1km 안 최근 분양단지 분양가(없으면 3km 안 분양단지와 주변 신축 시세를 절반씩 반영, 84㎡는 신축 단지 주변의 기존 아파트 시세가 대상지보다 높으면 그 차이만큼 하향). 공고 이후 같은 시군구 동일 단지 실거래가 변동률(시차 보정)과 1.5% 보수 보정 반영. 전매 3건 이상의 중위가(확장비 차감)가 평균 분양가보다 낮으면 전매가 적용, 청약 미달만으로는 하향하지 않음',
           `1km 밖 분양단지는 대상지와 그 단지 주변 1km의 준공 10년 이내·100세대 이상 시세 차이의 절반을 할인(최대 15%).${nPublic ? ` 분양가상한제 공공분양 ${nPublic}건은 비교에서 제외` : ''}`,
           '분양가는 확장 전 금액. 실거래·전매가는 확장 포함 금액이라 확장비 기본 가정(84㎡ 2,500만원, 59㎡ 1,800만원)을 차감해 비교. 세대당 금액은 84㎡ 34.0평·59㎡ 24.4평 기준, 500만원 단위 반올림',
           `평균은 최고 분양가 × ${BAND_AVG} 추정값으로, 수지에는 평균 적용. 정확한 평균은 모집공고문 층별 분양가로 계산 필요. 대상지 상품·브랜드·세대수·분양 시기 미반영, 대출 한도 경계(15억·25억)와 비교 단지 잔여 물량은 별도 확인`,
@@ -932,7 +955,7 @@ async function makeReport(detail) {
       '분양 사례의 분양가는 84㎡ 주택형(없으면 공급세대가 가장 많은 주택형) 최고 분양가. 층별 분양가, 발코니 확장비, 중도금 조건은 모집공고문 분석 필요',
       '신축/구축 격차: 신축은 준공 5년 이내, 구축은 준공 10년 초과로 구분해 같은 전용면적(84㎡·59㎡) 최근 1년 중위가 비교. 분양가 대비 전매 프리미엄은 같은 전용면적대 전매 중위가에서 청약홈 최고 분양가를 뺀 추정값',
       detail
-        ? '미분양·인허가·착공 통계는 미포함. 분양가 밴드는 분양단지 분양가 1순위 기준(공공분양 제외, 공고 이후 시세 변동 반영, 1.5% 보수 보정, 1km 밖 단지 입지 할인, 1km 안 분양이 없으면 신축 시세 절반 반영, 전매가가 평균 분양가보다 낮은 단지는 전매가 적용, 상·하단 ±5%)으로 산정했고 대상지 상품·브랜드·세대수는 미반영'
+        ? '미분양·인허가·착공 통계는 미포함. 분양가 밴드는 분양단지 분양가 1순위 기준(공공분양 제외, 공고 이후 시세 변동 반영, 1.5% 보수 보정, 1km 밖 단지 입지 할인, 1km 안 분양이 없으면 신축 시세 절반 반영(84㎡는 지역 시세 차이 보정), 전매가가 평균 분양가보다 낮은 단지는 전매가 적용, 상·하단 ±5%)으로 산정했고 대상지 상품·브랜드·세대수는 미반영'
         : '인구·세대, 미분양, 인허가 등 통계와 적정 분양가 검토는 미포함',
     ]);
 
