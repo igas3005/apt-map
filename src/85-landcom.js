@@ -559,6 +559,8 @@ function setupLCControls(a) {
     const e = document.getElementById(id);
     if (e) e.style.display = lc ? 'none' : id === 'smbox' ? 'flex' : '';
   }
+  const fs = document.querySelector('#rptfold > summary');
+  if (fs) fs.textContent = lc ? '인증키 설정' : '보고서 PPT · 인증키';
   const tabs = document.querySelector('.tabs');
   if (tabs) tabs.style.display = lc ? 'none' : '';
   // 세대수·준공 필터는 아파트 목록에만 쓰이므로 다른 유형에서는 숨긴다

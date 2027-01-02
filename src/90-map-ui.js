@@ -237,7 +237,7 @@ function renderDetail() {
   el.hidden = false;
   const cut = cutoff(),
     all = tradesOf(S.sel).filter(t => t[0] >= cut);
-  const dom = dominant(all.filter(t => t[1] >= bandOf().a && t[1] < bandOf().b)) || dominant(all);
+  const dom = dominant(all.filter(t => t[1] >= bandOf().a && t[1] < bandOf().b), true) || dominant(all, true);
   if (S.dtype == null) S.dtype = dom ? dom.k : 'all';
   let h = `<button class="x" id="dx">닫기</button><h2>${esc(c.name)}</h2><div class="ad">${esc(c.sido)} ${esc(c.gu)} ${esc(c.umd)} ${esc(c.jibun)}${infoLine(c) ? '<br>' + infoLine(c) : ''}</div>`;
   if (!S.hasData) h += '<div class="note">국토부 인증키를 입력하면 시세가 표시돼요.</div>';
@@ -245,11 +245,22 @@ function renderDetail() {
     h += `<div class="note">최근 ${S.months}개월 거래가 없어요. 기간을 늘리거나, 실거래 신고 단지명이 달라 매칭되지 않았을 수 있어요.</div>`;
   else
     h += tradeBlock(all, S.dtype, {
-      typeOf: t => Math.round(t[1]),
+      typeOf: t => Math.floor(t[1] + 1e-6), // 전용면적은 소수점 버림 (84.97㎡→84㎡, 보고서와 같은 기준)
       chip: k => `${k}㎡ (${pyeong(k)}평)`,
       area: a => `${a}㎡ (${pyeong(a)}평)`,
-      note: '연한 막대는 신고 기한(계약 후 30일) 때문에 아직 집계 중일 수 있는 최근 두 달이에요. 평형은 전용면적 기준 추정치(전용률 75.8% 가정, 공급면적 ≈ 전용 ÷ 0.758)예요.',
+      note: '연한 막대는 신고 기한(계약 후 30일) 때문에 아직 집계 중일 수 있는 최근 두 달이에요. 전용면적은 소수점 버림(84.97㎡→84㎡), 평형은 공급면적 추정치(전용률 75.8% 가정)예요. 직거래는 빼고 계산했어요.',
     });
+  const dv = directOf(S.sel).filter(t => t[0] >= cut);
+  if (dv.length)
+    h +=
+      `<details class="direct"><summary>직거래 ${dv.length}건 (시세 계산 제외)</summary><table><tr><th>계약일</th><th>전용</th><th>층</th><th>거래가</th></tr>` +
+      dv
+        .slice()
+        .sort((a, b) => b[0] - a[0])
+        .slice(0, 20)
+        .map(t => `<tr><td>${ds(t[0])}</td><td>${t[1]}㎡</td><td>${t[2]}</td><td>${eokFull(t[3])}</td></tr>`)
+        .join('') +
+      '</table><div class="note">가족 간 거래·공공기관 일괄 매입처럼 시세와 동떨어진 값이 많아 중위가·최근 거래가·보고서에서 뺐어요.</div></details>';
   const sv = (SILVC.get(S.sel) || []).filter(t => t[0] >= cut);
   if (sv.length) h += `<div class="sec">분양권·입주권 실거래 (${sv.length}건)</div>` + silvTable(sv);
   el.innerHTML = h;

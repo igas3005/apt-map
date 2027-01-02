@@ -53,6 +53,9 @@ const dealCanceled = o => String(o.cdealType || '').trim().toUpperCase() === 'O'
 const dealAmt = o => parseInt(String(o.dealAmount || '').replace(/,/g, ''), 10);
 const dealArea = o => Math.round(parseFloat(o.excluUseAr) * 100) / 100;
 const dealYmd = o => +o.dealYear * 10000 + +o.dealMonth * 100 + +o.dealDay;
+// 직거래: 가족 간 거래·공공기관 일괄 매입(예: 법인→공공기관 같은 날 132건 같은 값)이 섞여 시세를 왜곡하므로
+// 아파트·분양권·오피스텔은 시세 계산(중위·최근 거래가·보고서)에서 뺀다. 아파트 상세에는 따로 보여 준다.
+const dealDirect = o => (String(o.dealingGbn || '').trim() === '직거래' ? 1 : 0);
 // 기관 서버가 한 번에 1,000건 응답을 못 만들고 04 "HTTP 에러"를 내는 경우가 있어(토지·상가 서버), 다시 해도 실패하면
 // 그 API는 이후 한 쪽 200건으로 줄여 처음부터 다시 받는다 (RT_ROWS에 API별로 기억).
 const RT_ROWS = new Map();

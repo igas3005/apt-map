@@ -24,7 +24,8 @@ const LEGACY = {
   28275: ['28260'],
   28290: ['28260'],
 };
-const LIVE = new Map(),
+const LIVED = new Map(), // 단지별 직거래 (시세 계산 제외, 상세 표시용)
+  LIVE = new Map(),
   DONE = new Set(), // 다 받은 달 (시군구코드|연월)
   DPEND = new Map(), // 받는 중인 달
   IDX1 = new Map(),
@@ -89,14 +90,14 @@ function monthList(n) {
   }
   return out;
 }
-// 아파트 한 달치 → [읍면동, 지번, 단지명, 계약일, 전용㎡, 층, 만원, 건축년도] (해제 거래 제외)
+// 아파트 한 달치 → [읍면동, 지번, 단지명, 계약일, 전용㎡, 층, 만원, 건축년도, 직거래(1/0)] (해제 거래 제외)
 // 공공데이터포털 키에 따라 상세(Dev) API만 승인된 경우와 일반 API만 승인된 경우가 있어, 첫 성공 전까지는 인증 오류면 다른 쪽으로 바꿔 본다.
 const aptRow = o => {
   const amt = dealAmt(o),
     area = dealArea(o),
     ymd = dealYmd(o);
   if (!amt || !area || !ymd) return null;
-  return [String(o.umdNm || ''), String(o.jibun || ''), String(o.aptNm || ''), ymd, area, parseInt(o.floor, 10) || 0, amt, +o.buildYear || 0];
+  return [String(o.umdNm || ''), String(o.jibun || ''), String(o.aptNm || ''), ymd, area, parseInt(o.floor, 10) || 0, amt, +o.buildYear || 0, dealDirect(o)];
 };
 async function aptRows(f, ym) {
   for (;;) {
@@ -121,9 +122,14 @@ async function fetchMonth(f, ym) {
   // 한 달치를 끝까지 받은 뒤에만 반영 (중간 실패 시 중복 방지). 다 받았다는 표시는 ensureMonths가 한다.
   const rows = await cachedMonth('apt', f, ym, () => aptRows(f, ym)),
     got = [];
-  for (const [umd, jibun, name, ymd, area, floor, amt, by] of rows) {
+  for (const [umd, jibun, name, ymd, area, floor, amt, by, dir] of rows) {
     const id = matchRow(f, umd, jibun, name),
       t = [ymd, area, floor, amt];
+    if (dir) {
+      // 직거래는 시세 계산에서 빼고 상세 화면에만 따로 보여 준다 (목록에 없는 단지의 직거래로 새 단지를 만들지도 않는다)
+      if (id != null) push(LIVED, id, t);
+      continue;
+    }
     if (id == null) {
       UNM.push({ f, ym, umd: intern(umd), jibun: intern(jibun), name: intern(name), by, t }); // 거래도 함께 두어, 단지를 새로 찾으면 다시 받지 않고 옮긴다
       continue;
@@ -148,3 +154,4 @@ async function ensureTrades(codes, months) {
 }
 const liveErrText = e => rtErrText('아파트', '국토교통부_아파트 매매 실거래가 자료', e);
 const tradesOf = id => LIVE.get(id) || [];
+const directOf = id => LIVED.get(id) || [];

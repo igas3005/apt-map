@@ -139,7 +139,8 @@ function kvCache(store, obj, ttl, max) {
 // 실거래 월별 원자료: 신고 기한(계약 후 30일)과 해제 신고 때문에 이번 달·지난달은 매번 새로 받고, 그 이전 달은 저장본을 쓴다.
 // 저장본은 2~3개월 전 자료면 7일, 그보다 오래된 자료면 30일이 지나면 다시 받는다.
 const MONTH_MAX = 4000,
-  MONTH_VER = 'v1'; // 저장 형식을 바꾸면 MONTH_VER를 올려 예전 저장본을 쓰지 않게 한다
+  MONTH_VER = 'v1', // 저장 형식을 바꾸면 MONTH_VER를 올려 예전 저장본을 쓰지 않게 한다
+  KIND_VER = { apt: 'v2', silv: 'v2', offi: 'v2' }; // 종류별 형식 버전 (v2: 직거래 여부 칸 추가, 2027-01)
 function monthAge(ym) {
   const now = new Date();
   return (now.getFullYear() - +ym.slice(0, 4)) * 12 + (now.getMonth() + 1 - +ym.slice(4, 6));
@@ -150,7 +151,7 @@ const staleOk = e => e && (e.kind === 'net' || e.kind === 'quota' || e.retry);
 const FRESH = 10 * 60000; // 방금(10분 안) 받은 이번 달·지난달 자료는 다시 받지 않는다
 const MPEND = new Map(); // 받는 중인 달: 같은 달을 여러 곳에서 동시에 찾으면 한 번만 받는다
 function cachedMonth(kind, f, ym, fetcher) {
-  const key = MONTH_VER + '|' + kind + '|' + f + '|' + ym;
+  const key = (KIND_VER[kind] || MONTH_VER) + '|' + kind + '|' + f + '|' + ym;
   if (!MPEND.has(key))
     MPEND.set(
       key,
