@@ -231,7 +231,7 @@ function reportKit(pres, src) {
     });
     sl.addShape(pres.ShapeType.rect, { x: LX, y: 1.24, w: LW, h: 0.025, fill: { color: ACC }, line: { color: ACC, width: 0 } });
     sl.addShape(pres.ShapeType.rect, { x: LX, y: 7.02, w: LW, h: 0.01, fill: { color: LINE }, line: { color: LINE, width: 0 } });
-    sl.addText(`출처: ${src}, 지도 © OpenStreetMap · 기준일 ${today} · 해제 거래 제외 · 참고용`, {
+    sl.addText(`출처: ${src}, 지도 © OpenStreetMap · 기준일 ${today} · 해제·직거래 제외 · 참고용`, {
       x: LX,
       y: 7.08,
       w: 10.5,
@@ -546,7 +546,7 @@ function compRatio(cmp, allIfNoRank) {
   const c1 = allIfNoRank && !cmp.some(z => z.SUBSCRPT_RANK_CODE !== undefined) ? cmp : cmp.filter(z => String(z.SUBSCRPT_RANK_CODE) === '1'),
     req = c1.reduce((a, z) => a + (+String(z.REQ_CNT).replace(/,/g, '') || 0), 0),
     ty = new Map();
-  for (const z of c1) ty.set(z.HOUSE_TY, +z.SUPLY_HSHLDCO || 0);
+  for (const z of c1) ty.set(z.HOUSE_TY, +String(z.SUPLY_HSHLDCO == null ? '' : z.SUPLY_HSHLDCO).replace(/,/g, '') || 0);
   const sup = [...ty.values()].reduce((a, z) => a + z, 0);
   return sup > 0 ? (req / sup).toFixed(2) + ' : 1' : '-';
 }

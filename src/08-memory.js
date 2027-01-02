@@ -30,7 +30,7 @@ function trimRegions() {
     c5 = k => k.slice(0, 5);
   for (const m of [DONE, SDONE, ODONE, SILVG, OFFI, LCD.land, LCD.nrg]) drop(m, head);
   drop(LCDONE, k => k.split('|')[1]);
-  for (const m of [LIVE, SILVC]) drop(m, id => C[id].code);
+  for (const m of [LIVE, LIVED, SILVC]) drop(m, id => C[id].code);
   for (const m of [VWPARC, VWOLD, NEDMEM]) drop(m, c5);
   keepOnly(UNM, u => !gone(u.f));
   for (const f of out) REG.delete(f);

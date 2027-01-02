@@ -228,11 +228,27 @@ async function loadBld(tok) {
   if (S.sel != null) renderDetail();
   if (bldErr && !S.liveErr) status(bldErrText('세대수·층수'), true);
 }
+// 같은 지번에 단지 목록이 여러 개인 경우(예: 마포래미안푸르지오 1~4단지 = 아현동 777): 세대수·동수는 지번(K-apt 단지) 전체 값이라
+// 단지마다 그대로 쓰면 4배로 읽히므로 '합계'로 표시한다
+let SLOT = null,
+  SLOTN = 0;
+function sameLot(c) {
+  if (!SLOT || SLOTN !== C.length) {
+    SLOT = new Map();
+    for (const x of C) SLOT.set(bkey(x), (SLOT.get(bkey(x)) || 0) + 1);
+    SLOTN = C.length;
+  }
+  return SLOT.get(bkey(c)) || 1;
+}
 function infoLine(c) {
   const b = BLD[bkey(c)],
     parts = [],
-    y = (b && b[1]) || BY.get(c.id);
-  if (b && b[0]) parts.push(b[0].toLocaleString('ko-KR') + '세대' + (b[4] > 1 ? `(${b[4]}개동)` : ''));
+    y = (b && b[1]) || BY.get(c.id),
+    lot = sameLot(c);
+  if (b && b[0])
+    parts.push(
+      (lot > 1 ? `${lot}개 단지 합계 ` : '') + b[0].toLocaleString('ko-KR') + '세대' + (b[4] > 1 ? `(${b[4]}개동)` : ''),
+    );
   const src = b
     ? b[5] === 'K'
       ? ''
@@ -257,7 +273,7 @@ function summarize(id) {
     b = bandOf();
   const arr = tradesOf(id).filter(t => t[0] >= cut && t[1] >= b.a && t[1] < b.b);
   if (!arr.length) return null;
-  const best = dominant(arr),
+  const best = dominant(arr, true),
     latest = best.v.reduce((x, y) => (y[0] > x[0] ? y : x));
   const m = med(best.v.map(t => t[3]));
   return { n: arr.length, type: best.k, py: pyeong(best.k), cnt: best.v.length, latest, med: m, val: S.metric === 'latest' ? latest[3] : m };

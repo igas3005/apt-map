@@ -27,6 +27,7 @@ async function makeReport(detail) {
         span: t1.length ? 1 : 2,
         year: yearOf(c),
         hh: (b && b[0]) || 0,
+        lot: sameLot(c), // 같은 지번 단지 수 (2 이상이면 세대수는 합계)
         up: (b && b[2]) || 0,
         dn: (b && b[3]) || 0,
         ratio: (b && b[6]) || 0,
@@ -303,7 +304,7 @@ async function makeReport(detail) {
         cell(`${pick.indexOf(r) + 1}. ${r.c.name}`, { align: 'left', bold: true }),
         cell(distTxt(r.d)),
         cell(r.year || '-'),
-        cell(r.hh ? n(r.hh) : '-'),
+        cell(r.hh ? (r.lot > 1 ? '합 ' : '') + n(r.hh) : '-', r.lot > 1 ? { color: WARN } : {}),
         cell(r.up ? (r.dn ? `B${r.dn}/` : '') + r.up + 'F' : '-'),
         cell(a84 ? a84.cnt : '-', { fill: { color: GOLDBG } }),
         cell(a84 ? n(a84.med) : '-', { bold: true, color: NAVY, fill: { color: GOLDBG } }),
@@ -325,7 +326,7 @@ async function makeReport(detail) {
       colW: sumW,
       title: i =>
         `대상 ${pick.length}개 단지 요약: ${m84.length ? '84㎡ 중위 실거래가 ' + rangeTxt(n, m84) + '만원' : det.length ? '평당가 ' + rangeTxt(n, det.map(r => sumOf(r).ppy)) + '만원' : '거래 없음'}${i ? ' (계속)' : ''}`,
-      note: '단위: 만원 · 전용면적은 소수점 버림(84.97㎡→84㎡, 59.98㎡→59㎡) · 평당가는 공급면적 기준(전용률은 K-apt 단지 평균, *는 75.8% 추정) · 세대수·층수는 K-apt 또는 건축물대장',
+      note: '단위: 만원 · 전용면적은 소수점 버림(84.97㎡→84㎡, 59.98㎡→59㎡) · 평당가는 공급면적 기준(전용률은 K-apt 단지 평균, *는 75.8% 추정) · 세대수·층수는 K-apt 또는 건축물대장("합"은 같은 지번 여러 단지의 합계)',
     });
 
     // 단지별: 한 쪽에 한 단지 (왼쪽 표, 오른쪽 월별 추이)
@@ -342,7 +343,7 @@ async function makeReport(detail) {
       );
       profileLine(K0, sl, [
         r.year ? `${r.year}년 준공` : '준공연도 미확인',
-        r.hh ? n(r.hh) + '세대' : '',
+        r.hh ? (r.lot > 1 ? `같은 지번 ${r.lot}개 단지 합계 ` : '') + n(r.hh) + '세대' : '',
         r.up ? (r.dn ? `지하${r.dn}/` : '') + `지상${r.up}층` : '',
         `${c.umd} ${c.jibun}`,
         `대상지에서 ${distTxt(r.d)}`,
@@ -574,7 +575,7 @@ async function makeReport(detail) {
           ({ k: ty, amt, su } = await aptSaleMain(r0));
         } catch (e) {}
         const g = matchSv(r0),
-          v = g && ty ? g.tr.filter(t => bk(t) === ty) : [];
+          v = g && ty ? g.tr.filter(t => bk(t) === ty && !/입주권/.test(t[4] || '')) : []; // 입주권(조합원 권리) 가격은 일반분양가와 견줄 수 없어 뺀다
         const m = v.length ? med(v.map(t => t[3])) : 0;
         prem.push({
           r0,
@@ -942,7 +943,7 @@ async function makeReport(detail) {
         ? `단지 목록(K-apt 기준) 매칭 불가로 빠진 최근 1년 거래 ${unmN}건 (반경 내 동 기준, 소규모·도시형·최근 입주 단지 등): ${unmEx}`
         : '',
       noYear && tier !== '전체 연차' ? `준공연도 미확인 ${noYear}개 단지는 연차 구간 선정에서 제외` : '',
-      '실거래는 국토교통부 신고 자료, 해제 거래 제외. 최근 두 달은 신고 기한(계약 후 30일)으로 건수가 늘 수 있음',
+      '실거래는 국토교통부 신고 자료, 해제 거래와 직거래(가족 간·공공기관 일괄 매입 등) 제외. 최근 두 달은 신고 기한(계약 후 30일)으로 건수가 늘 수 있음',
       `평당가는 공급면적 기준. 실거래 자료에는 전용면적만 있어 기존 단지는 전용면적을 K-apt 단지 평균 전용률로 나눠 공급면적 산출(같은 단지 안에서도 타입별 2~3% 차이 가능), 전용률이 없는 ${estN}개 단지는 ${exTxt(SUPPLY)}로 추정. 분양 사례는 청약홈 주택형별 공급면적 사용`,
       noTr.length
         ? `최근 2년 거래가 없어 상세에서 제외한 단지: ${noTr

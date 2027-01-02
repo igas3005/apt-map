@@ -25,18 +25,19 @@ const yearOfG = g => {
 const passYear = g => !S.oyear || (yearOfG(g) > 0 && S.asOf.getFullYear() - yearOfG(g) <= S.oyear); // 준공연도 필터: N년 이내 (연도 모르면 제외)
 const obandOf = () => OBANDS.find(b => b.k === S.band) || OBANDS[0];
 const fl2 = a => Math.floor(a + 1e-6); // 전용면적은 소수점 버림으로 묶는다 (59.97→59, 84.97→84)
-// 오피스텔 한 달치 → [읍면동, 지번, 건물명, 시군구명, 건축년도, 계약일, 전용㎡, 층, 만원] (해제 거래 제외)
+// 오피스텔 한 달치 → [읍면동, 지번, 건물명, 시군구명, 건축년도, 계약일, 전용㎡, 층, 만원, 직거래(1/0)] (해제 거래 제외)
 const offiRow = o => {
   const amt = dealAmt(o),
     area = dealArea(o),
     ymd = dealYmd(o);
   if (!amt || !area || !ymd) return null;
-  return [o.umdNm || '', o.jibun || '', o.offiNm || '', o.sggNm || '', +o.buildYear || 0, ymd, area, parseInt(o.floor, 10) || 0, amt];
+  return [o.umdNm || '', o.jibun || '', o.offiNm || '', o.sggNm || '', +o.buildYear || 0, ymd, area, parseInt(o.floor, 10) || 0, amt, dealDirect(o)];
 };
 const offiRows = (f, ym) => rtMonth(OFFI_API, f, ym, offiRow);
 async function offiMonth(f, ym) {
   // 한 달치를 끝까지 받은 뒤에만 반영 (중간 실패 시 중복 방지). 다 받았다는 표시는 ensureMonths가 한다.
-  for (const [umd, jibun, nm, sgg, by, ymd, area, floor, amt] of await cachedMonth('offi', f, ym, () => offiRows(f, ym))) {
+  for (const [umd, jibun, nm, sgg, by, ymd, area, floor, amt, dir] of await cachedMonth('offi', f, ym, () => offiRows(f, ym))) {
+    if (dir) continue; // 직거래는 시세 계산에서 뺀다
     const k = f + '|' + umd + '|' + jibun + '|' + nn(nm);
     let g = OFFI.get(k);
     if (!g) OFFI.set(k, (g = { key: k, code: f, umd, jibun, name: nm, sgg, by: 0, trades: [], p: undefined }));
@@ -320,7 +321,7 @@ function setAsset(a) {
   document.querySelectorAll('[data-asset]').forEach(b => b.classList.toggle('on', b.dataset.asset === a));
   if (!FOOT0) FOOT0 = $('#foot').textContent;
   $('#foot').textContent = offi
-    ? '국토교통부 오피스텔 매매 실거래가를 실시간 조회 · 해제 거래 제외 · 신고 지번을 좌표로 바꿔 표시(위치 약간 오차 가능) · 참고용'
+    ? '국토교통부 오피스텔 매매 실거래가를 실시간 조회 · 해제·직거래 제외 · 신고 지번을 좌표로 바꿔 표시(위치 약간 오차 가능) · 참고용'
     : lc
       ? `국토교통부 ${LC_KIND[a].name} 매매 실거래가를 실시간 조회 · 해제 거래 제외 · 지번이 공개된 거래는 필지 위치에, 가려진 거래는 법정동 단위로 표시 · 참고용`
       : FOOT0;
@@ -328,8 +329,7 @@ function setAsset(a) {
   S.band = 'all';
   $('#band').value = 'all';
   const tb = document.querySelectorAll('.tabs button');
-  tb[0].textContent = offi ? '실거래 (매매)' : '실거래 (매매·분양권·입주권)';
-  tb[1].textContent = offi ? '분양정보 (청약홈)' : '분양정보 (청약홈·분석)';
+  tb[0].title = offi ? '매매 실거래' : '매매·분양권·입주권 실거래';
   ST.seq++; // 앞 유형에서 받던 분양정보는 버린다
   ST.loading = false;
   ST.rows = null;
@@ -339,7 +339,7 @@ function setAsset(a) {
   {
     const rb = document.getElementById('rpt');
     if (rb)
-      rb.textContent = offi ? '이 위치의 반경 기준 오피스텔 시장조사 기초자료 PPT 만들기' : '이 위치의 반경 기준 시장조사 기초자료 PPT 만들기';
+      rb.textContent = offi ? '오피스텔 시장조사 기초자료 PPT (반경 기준 실거래)' : '시장조사 기초자료 PPT (반경 기준 실거래)';
   }
   if (lc && S.tab === 'sale') setTab('trade');
   setupLCControls(a);

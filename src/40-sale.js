@@ -27,19 +27,22 @@ async function geocodeSale(addr, name) {
   return null;
 }
 const centerRegion = () => regionB(S.center.lat, S.center.lon);
-// 분양권·입주권 한 달치 → [읍면동, 지번, 단지명, 시군구명, 계약일, 전용㎡, 층, 만원, 분양권/입주권] (해제 거래 제외)
+// 분양권·입주권 한 달치 → [읍면동, 지번, 단지명, 시군구명, 계약일, 전용㎡, 층, 만원, 분양권/입주권, 직거래(1/0)] (해제 거래 제외)
 const silvRow = o => {
   const amt = dealAmt(o),
     area = dealArea(o),
     ymd = dealYmd(o);
   if (!amt || !area || !ymd) return null;
-  return [o.umdNm || '', o.jibun || '', o.aptNm || o.aptName || '', o.sggNm || '', ymd, area, parseInt(o.floor, 10) || 0, amt, o.ownershipGbn || o.ownershipGbnNm || ''];
+  return [o.umdNm || '', o.jibun || '', o.aptNm || o.aptName || '', o.sggNm || '', ymd, area, parseInt(o.floor, 10) || 0, amt, o.ownershipGbn || o.ownershipGbnNm || '', dealDirect(o)];
 };
 const silvRows = (f, ym) => rtMonth(SILV_API, f, ym, silvRow);
+// 국토부 ownershipGbn은 '입'(입주권) 또는 빈 값(분양권)으로 온다. 예전에는 '입주권' 글자로만 가려서 입주권이 분양권 전매가에 섞였다
+const ownLabel = v => (/입/.test(String(v || '')) ? '입주권' : '분양권');
 async function silvMonth(f, ym) {
   // 한 달치를 끝까지 받은 뒤에만 반영 (중간 실패 시 중복 방지). 다 받았다는 표시는 ensureMonths가 한다.
-  for (const [umd, jibun, nm, sgg, ymd, area, floor, amt, own] of await cachedMonth('silv', f, ym, () => silvRows(f, ym))) {
-    const t = [ymd, area, floor, amt, intern(own)],
+  for (const [umd, jibun, nm, sgg, ymd, area, floor, amt, own, dir] of await cachedMonth('silv', f, ym, () => silvRows(f, ym))) {
+    if (dir) continue; // 직거래는 시세 계산에서 뺀다
+    const t = [ymd, area, floor, amt, intern(ownLabel(own))],
       id = matchRow(f, umd, jibun, nm);
     if (id != null) push(SILVC, id, t);
     else {
@@ -321,7 +324,7 @@ async function loadExtras(tok) {
   if (X.err.length && !S.liveErr) status(X.err.join(' / ') + ' — 이 문구를 그대로 알려 주세요.', true);
 }
 function silvBest(tr) {
-  const b = dominant(tr);
+  const b = dominant(tr, true);
   const latest = b.v.reduce((x, y) => (y[0] > x[0] ? y : x));
   return { py: pyeong(b.k), val: latest[3], n: tr.length };
 }
