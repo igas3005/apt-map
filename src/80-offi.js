@@ -329,8 +329,7 @@ function setAsset(a) {
   S.band = 'all';
   $('#band').value = 'all';
   const tb = document.querySelectorAll('.tabs button');
-  tb[0].textContent = offi ? '실거래 (매매)' : '실거래 (매매·분양권·입주권)';
-  tb[1].textContent = offi ? '분양정보 (청약홈)' : '분양정보 (청약홈·분석)';
+  tb[0].title = offi ? '매매 실거래' : '매매·분양권·입주권 실거래';
   ST.seq++; // 앞 유형에서 받던 분양정보는 버린다
   ST.loading = false;
   ST.rows = null;
@@ -340,7 +339,7 @@ function setAsset(a) {
   {
     const rb = document.getElementById('rpt');
     if (rb)
-      rb.textContent = offi ? '이 위치의 반경 기준 오피스텔 시장조사 기초자료 PPT 만들기' : '이 위치의 반경 기준 시장조사 기초자료 PPT 만들기';
+      rb.textContent = offi ? '오피스텔 시장조사 기초자료 PPT (반경 기준 실거래)' : '시장조사 기초자료 PPT (반경 기준 실거래)';
   }
   if (lc && S.tab === 'sale') setTab('trade');
   setupLCControls(a);

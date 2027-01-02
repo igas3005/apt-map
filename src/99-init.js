@@ -4,7 +4,7 @@ function bind() {
   const tabs = document.createElement('div');
   tabs.className = 'tabs';
   tabs.innerHTML =
-    '<button data-tab="trade" class="on">실거래 (매매·분양권·입주권)</button><button data-tab="sale">분양정보 (청약홈·분석)</button>';
+    '<button data-tab="trade" class="on" title="매매·분양권·입주권 실거래">실거래</button><button data-tab="sale" title="청약홈 분양정보·경쟁률">분양정보</button>';
   const mkAssets = cls => {
     const d = document.createElement('div');
     d.className = cls;
@@ -68,13 +68,13 @@ function bind() {
   $('#go').onclick = () => doSearch(true);
   const rb = document.createElement('button');
   rb.id = 'rpt';
-  rb.textContent = '이 위치의 반경 기준 시장조사 기초자료 PPT 만들기';
+  rb.textContent = '시장조사 기초자료 PPT (반경 기준 실거래)';
   rb.style.cssText = 'grid-column:1/-1;padding:7px';
   $('.ctrl').appendChild(rb);
   rb.onclick = () => (S.asset === 'offi' ? makeOffiReport(false) : makeReport(false));
   const rb2 = document.createElement('button');
   rb2.id = 'rpt2';
-  rb2.textContent = '상세자료 PPT 만들기 (입지현황 지도·입지환경·인구·연령·입주예정 포함, 1~2분 더 걸려요)';
+  rb2.textContent = '시장조사 상세자료 PPT (입지·인구·입주예정·분양가 밴드, 1~2분 더)';
   rb2.style.cssText = 'grid-column:1/-1;padding:7px';
   $('.ctrl').appendChild(rb2);
   rb2.onclick = () => (S.asset === 'offi' ? makeOffiReport(true) : makeReport(true));

@@ -134,7 +134,7 @@ const ensureLC = (kind, codes, months) =>
     pend: LCPEND,
     prefix: kind + '|',
     run: (f, ym) => lcMonth(kind, f, ym),
-    progress: (n, tot) => status(`${LC_KIND[kind].name} 실거래 조회 중… ${n}/${tot}${tot > 60 ? ' (처음 한 번만 오래 걸려요)' : ''}`),
+    progress: (n, tot) => S.asset === kind && status(`${LC_KIND[kind].name} 실거래 조회 중… ${n}/${tot}${tot > 60 ? ' (처음 한 번만 오래 걸려요)' : ''}`), // 다른 유형으로 바꾼 뒤에는 진행 문구를 덮어쓰지 않는다
   });
 const lcErrText = e => rtErrText(lcKind().name, lcKind().apiName, e);
 
